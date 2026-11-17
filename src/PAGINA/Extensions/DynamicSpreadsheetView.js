@@ -23,6 +23,7 @@ const DynamicSpreadsheetView = ({ user }) => {
     const [groups, setGroups] = useState([]);
     const [selectedGroup, setSelectedGroup] = useState(null);
     const [canEdit, setCanEdit] = useState(false);
+    const [hasNoAssignedGroups, setHasNoAssignedGroups] = useState(false);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [savingCellKey, setSavingCellKey] = useState(null);
@@ -154,6 +155,7 @@ const DynamicSpreadsheetView = ({ user }) => {
             setGroups(res.data.groups || []);
             setSelectedGroup(res.data.selectedGroup || null);
             setCanEdit(res.data.canEdit);
+            setHasNoAssignedGroups(!!res.data.hasNoAssignedGroups);
         } catch (err) {
             console.error('Error al cargar extensión:', err);
         } finally {
@@ -439,6 +441,37 @@ const DynamicSpreadsheetView = ({ user }) => {
         return <ReflexionSerenaView user={user} embeddedTemplateId={template._id} />;
     }
 
+    // Regla de visibilidad en frontend (respaldo a la validación del backend):
+    // 1. Admin o incluido en globalAuthorizedTeachers -> ve todos los grupos.
+    // 2. Incluido en groupEvaluators -> ve únicamente los grupos asignados en la comisión.
+    // 3. Sin permiso global ni grupos asignados -> muestra aviso claro.
+    const currentUserId = String(user?._id || user?.id || '');
+    const isUserAdmin = user?.role === 'admin' || user?.role === 'superadmin';
+    const globalAuthList = (template.globalAuthorizedTeachers && template.globalAuthorizedTeachers.length > 0)
+        ? template.globalAuthorizedTeachers
+        : (template.authorizedTeachers || []);
+    const isGloballyAuthorized = globalAuthList.some(
+        t => String(typeof t === 'object' ? (t?._id || t?.id) : t) === currentUserId
+    );
+    const groupEvalList = (template.groupEvaluators && template.groupEvaluators.length > 0)
+        ? template.groupEvaluators
+        : (template.groupAssignments || []).map(ga => ({ groupId: ga.groupId, teacherIds: ga.teachers || [] }));
+
+    const assignedGroupIdsSet = new Set();
+    groupEvalList.forEach(ge => {
+        const gId = String(typeof ge.groupId === 'object' ? (ge.groupId?._id || ge.groupId?.id) : ge.groupId || '');
+        const hasUser = (ge.teacherIds || []).some(
+            t => String(typeof t === 'object' ? (t?._id || t?.id) : t) === currentUserId
+        );
+        if (gId && hasUser) assignedGroupIdsSet.add(gId);
+    });
+
+    const visibleGroups = (isUserAdmin || isGloballyAuthorized)
+        ? groups
+        : groups.filter(g => assignedGroupIdsSet.has(String(g._id)));
+
+    const noGroupsAssignedForUser = hasNoAssignedGroups || (!isUserAdmin && !isGloballyAuthorized && visibleGroups.length === 0);
+
     // Filter rows based on search & status pill
     const filteredRows = rows.filter(row => {
         const matchesSearch = row.name.toLowerCase().includes(searchTerm.toLowerCase());
@@ -486,22 +519,24 @@ const DynamicSpreadsheetView = ({ user }) => {
         };
 
         if (template.rowType === 'STUDENTS' && selectedGroup) {
-            if (Array.isArray(template.groupAssignments)) {
-                const groupAssign = template.groupAssignments.find(ga => {
-                    const gId = typeof ga.groupId === 'object' ? (ga.groupId?._id || ga.groupId?.id) : ga.groupId;
-                    return gId && selectedGroup._id && gId.toString() === selectedGroup._id.toString();
+            const groupEvalSource = (Array.isArray(template.groupEvaluators) && template.groupEvaluators.length > 0)
+                ? template.groupEvaluators.map(ge => ({ groupId: ge.groupId, teachers: ge.teacherIds || [] }))
+                : (template.groupAssignments || []);
+
+            const groupAssign = groupEvalSource.find(ga => {
+                const gId = typeof ga.groupId === 'object' ? (ga.groupId?._id || ga.groupId?.id) : ga.groupId;
+                return gId && selectedGroup._id && gId.toString() === selectedGroup._id.toString();
+            });
+            if (groupAssign && Array.isArray(groupAssign.teachers)) {
+                groupAssign.teachers.forEach(t => {
+                    const formatted = formatName(t);
+                    if (formatted) teacherNames.add(formatted);
                 });
-                if (groupAssign && Array.isArray(groupAssign.teachers)) {
-                    groupAssign.teachers.forEach(t => {
-                        const formatted = formatName(t);
-                        if (formatted) teacherNames.add(formatted);
-                    });
-                }
             }
         }
 
-        if (teacherNames.size === 0 && Array.isArray(template.authorizedTeachers)) {
-            template.authorizedTeachers.forEach(t => {
+        if (teacherNames.size === 0 && Array.isArray(globalAuthList) && globalAuthList.length > 0) {
+            globalAuthList.forEach(t => {
                 const formatted = formatName(t);
                 if (formatted) teacherNames.add(formatted);
             });
@@ -619,14 +654,35 @@ const DynamicSpreadsheetView = ({ user }) => {
                 </div>
             </div>
 
+            {noGroupsAssignedForUser ? (
+                <div className="ext-no-assigned-groups-card">
+                    <div className="ext-no-assigned-icon">
+                        <FaLock />
+                    </div>
+                    <h3>Sin grupos asignados en esta comisión</h3>
+                    <p>
+                        Actualmente no tienes permiso global ni grupos asignados para evaluar en la comisión de <strong>{template.title}</strong>.
+                        Solicita al administrador o directivo que te asigne tus grupos en la <em>Configuración de Extensión</em>.
+                    </p>
+                    <button
+                        type="button"
+                        className="ext-btn ext-btn-primary"
+                        onClick={() => navigate('/extensiones')}
+                        style={{ marginTop: '8px' }}
+                    >
+                        <FaArrowLeft /> Volver a Extensiones
+                    </button>
+                </div>
+            ) : (
+                <>
             {/* GROUP SELECTION TABS BAR (1A, 1B, 1C... 3E) */}
-            {template.rowType === 'STUDENTS' && groups.length > 0 && (
+            {template.rowType === 'STUDENTS' && visibleGroups.length > 0 && (
                 <div className="ext-groups-tab-bar">
                     <div className="ext-groups-tab-header">
                         <FaThList /> <span>Seleccionar Grupo:</span>
                     </div>
                     <div className="ext-groups-tabs-scroll">
-                        {groups.map(g => {
+                        {visibleGroups.map(g => {
                             const isSelected = selectedGroup && selectedGroup._id === g._id;
                             return (
                                 <button
@@ -1010,6 +1066,8 @@ const DynamicSpreadsheetView = ({ user }) => {
                     </tbody>
                 </table>
             </div>
+                </>
+            )}
         </div>
     );
 };

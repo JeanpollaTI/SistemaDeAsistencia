@@ -173,9 +173,24 @@ const ExtensionsDashboard = ({ user }) => {
                     )}
                     {extensions.map((ext) => {
                         const isReflexionSerena = /reflexi[oó]n\s*serena/i.test(ext.title || '');
-                        const isUserAuthorized = isAdmin || user?.esCapturistaReflexion || (ext.authorizedTeachers || []).some(
-                            t => (typeof t === 'object' ? t._id : t) === user?._id
+                        const currentUserId = String(user?._id || user?.id || '');
+                        const globalTeachersList = (ext.globalAuthorizedTeachers && ext.globalAuthorizedTeachers.length > 0)
+                            ? ext.globalAuthorizedTeachers
+                            : (ext.authorizedTeachers || []);
+                        const groupEvaluatorsList = (ext.groupEvaluators && ext.groupEvaluators.length > 0)
+                            ? ext.groupEvaluators
+                            : (ext.groupAssignments || []).map(ga => ({ groupId: ga.groupId, teacherIds: ga.teachers || [] }));
+
+                        const isGlobalTeacher = globalTeachersList.some(
+                            t => String(typeof t === 'object' ? (t?._id || t?.id) : t) === currentUserId
                         );
+                        const assignedGroupsForUser = groupEvaluatorsList.filter(ge =>
+                            (ge.teacherIds || []).some(
+                                t => String(typeof t === 'object' ? (t?._id || t?.id) : t) === currentUserId
+                            )
+                        );
+                        const isUserAuthorized = isAdmin || (isReflexionSerena && user?.esCapturistaReflexion) || isGlobalTeacher || assignedGroupsForUser.length > 0;
+                        const totalAssignedGroups = groupEvaluatorsList.filter(ge => Array.isArray(ge.teacherIds) && ge.teacherIds.length > 0).length;
 
                         return (
                             <div key={ext._id} className="ext-card" style={isReflexionSerena ? { border: '1px solid rgba(0, 203, 203, 0.45)' } : undefined}>
@@ -201,7 +216,14 @@ const ExtensionsDashboard = ({ user }) => {
                                     <div className="ext-card-meta">
                                         {ext.rowType === 'STUDENTS' && !isReflexionSerena && (
                                             <div className="ext-meta-item">
-                                                <strong>Grupo:</strong> {ext.assignedGroupId?.nombre || 'Sin asignar'}
+                                                <strong>Comisión por Grupo:</strong>{' '}
+                                                {totalAssignedGroups > 0 ? (
+                                                    <span style={{ color: '#00cbcb', fontWeight: '700' }}>
+                                                        {totalAssignedGroups} {totalAssignedGroups === 1 ? 'grupo asignado' : 'grupos asignados'}
+                                                    </span>
+                                                ) : (
+                                                    <span>{ext.assignedGroupId?.nombre || 'Todos los grupos (sin comisión por grupo)'}</span>
+                                                )}
                                             </div>
                                         )}
 
@@ -229,10 +251,10 @@ const ExtensionsDashboard = ({ user }) => {
                                         )}
 
                                         <div className="ext-meta-item">
-                                            <strong>Encargados:</strong>
-                                            {ext.authorizedTeachers && ext.authorizedTeachers.length > 0 ? (
+                                            <strong>Permiso Global:</strong>
+                                            {globalTeachersList.length > 0 ? (
                                                 <span className="ext-teachers-list">
-                                                    {ext.authorizedTeachers.map(t => {
+                                                    {globalTeachersList.map(t => {
                                                         if (!t) return '';
                                                         if (typeof t === 'string') return t;
                                                         const full = `${t.nombre || ''} ${t.apellidoPaterno || ''} ${t.apellidoMaterno || ''}`.replace(/\s+/g, ' ').trim();
@@ -251,7 +273,7 @@ const ExtensionsDashboard = ({ user }) => {
                                         className="ext-btn ext-btn-primary ext-flex-1"
                                         onClick={() => navigate(`/extensiones/${ext._id}`)}
                                     >
-                                        {isUserAuthorized ? <><FaEye /> Abrir Matriz (Edición)</> : <><FaLock /> Vista Previa</>}
+                                        {isUserAuthorized ? <><FaEye /> Abrir Matriz (Edición)</> : <><FaLock /> Abrir Extensión</>}
                                     </button>
 
                                     {isAdmin && (

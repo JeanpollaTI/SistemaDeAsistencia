@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import CustomTableTemplate from '../models/CustomTableTemplate.js';
 import CustomTableRowData from '../models/CustomTableRowData.js';
 import Grupo from '../models/Grupo.js';
@@ -8,6 +9,124 @@ import TablaMatematica from '../models/TablaMatematica.js';
 import { authMiddleware, isAdmin } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
+
+const POPULATE_USER_FIELDS = '_id nombre apellidoPaterno apellidoMaterno email role';
+
+const extractIdStr = (val) => {
+    if (!val) return '';
+    if (typeof val === 'object') return String(val._id || val.id || '');
+    return String(val);
+};
+
+const populateTemplateQuery = (query) =>
+    query
+        .populate('assignedGroupId', 'nombre asesor')
+        .populate('authorizedTeachers', POPULATE_USER_FIELDS)
+        .populate('globalAuthorizedTeachers', POPULATE_USER_FIELDS)
+        .populate('groupAssignments.groupId', 'nombre asesor')
+        .populate('groupAssignments.teachers', POPULATE_USER_FIELDS)
+        .populate('groupEvaluators.groupId', 'nombre asesor')
+        .populate('groupEvaluators.teacherIds', POPULATE_USER_FIELDS);
+
+// Normalize legacy & new permission fields on API responses
+const normalizeExtensionPermissions = (ext) => {
+    if (!ext) return ext;
+    const obj = typeof ext.toObject === 'function' ? ext.toObject() : { ...ext };
+
+    const rawGlobal =
+        Array.isArray(obj.globalAuthorizedTeachers) && obj.globalAuthorizedTeachers.length > 0
+            ? obj.globalAuthorizedTeachers
+            : (Array.isArray(obj.authorizedTeachers) ? obj.authorizedTeachers : []);
+
+    let rawGroupEval = [];
+    if (Array.isArray(obj.groupEvaluators) && obj.groupEvaluators.length > 0) {
+        rawGroupEval = obj.groupEvaluators
+            .filter(ge => ge && ge.groupId)
+            .map(ge => ({
+                groupId: ge.groupId,
+                teacherIds: Array.isArray(ge.teacherIds) ? ge.teacherIds.filter(Boolean) : []
+            }))
+            .filter(ge => ge.teacherIds.length > 0);
+    } else if (Array.isArray(obj.groupAssignments) && obj.groupAssignments.length > 0) {
+        rawGroupEval = obj.groupAssignments
+            .filter(ga => ga && ga.groupId)
+            .map(ga => ({
+                groupId: ga.groupId,
+                teacherIds: Array.isArray(ga.teachers) ? ga.teachers.filter(Boolean) : []
+            }))
+            .filter(ga => ga.teacherIds.length > 0);
+    }
+
+    obj.globalAuthorizedTeachers = rawGlobal;
+    obj.authorizedTeachers = rawGlobal;
+    obj.groupEvaluators = rawGroupEval;
+    obj.groupAssignments = rawGroupEval.map(ge => ({
+        groupId: ge.groupId,
+        teachers: ge.teacherIds
+    }));
+
+    return obj;
+};
+
+// Sanitize incoming permission payloads from POST / PUT
+const sanitizePermissionsPayload = ({
+    globalAuthorizedTeachers,
+    authorizedTeachers,
+    groupEvaluators,
+    groupAssignments
+}) => {
+    const rawGlobalSource = Array.isArray(globalAuthorizedTeachers)
+        ? globalAuthorizedTeachers
+        : (Array.isArray(authorizedTeachers) ? authorizedTeachers : null);
+
+    const cleanGlobal = rawGlobalSource !== null
+        ? Array.from(
+            new Set(
+                rawGlobalSource
+                    .map(extractIdStr)
+                    .filter(id => id && mongoose.Types.ObjectId.isValid(id))
+            )
+        )
+        : null;
+
+    const rawGroupSource = Array.isArray(groupEvaluators)
+        ? groupEvaluators
+        : (Array.isArray(groupAssignments) ? groupAssignments : null);
+
+    let cleanGroupEvaluators = null;
+    let cleanGroupAssignments = null;
+
+    if (rawGroupSource !== null) {
+        const mergedByGroup = new Map();
+        rawGroupSource.forEach(entry => {
+            if (!entry) return;
+            const gId = extractIdStr(entry.groupId);
+            if (!gId || !mongoose.Types.ObjectId.isValid(gId)) return;
+            const rawTeachers = Array.isArray(entry.teacherIds)
+                ? entry.teacherIds
+                : (Array.isArray(entry.teachers) ? entry.teachers : []);
+            const validTeacherIds = rawTeachers
+                .map(extractIdStr)
+                .filter(id => id && mongoose.Types.ObjectId.isValid(id));
+            if (validTeacherIds.length === 0) return;
+
+            if (!mergedByGroup.has(gId)) {
+                mergedByGroup.set(gId, new Set());
+            }
+            validTeacherIds.forEach(tId => mergedByGroup.get(gId).add(tId));
+        });
+
+        cleanGroupEvaluators = [];
+        cleanGroupAssignments = [];
+        mergedByGroup.forEach((teacherSet, gId) => {
+            const teacherIds = Array.from(teacherSet);
+            cleanGroupEvaluators.push({ groupId: gId, teacherIds });
+            cleanGroupAssignments.push({ groupId: gId, teachers: teacherIds });
+        });
+    }
+
+    return { cleanGlobal, cleanGroupEvaluators, cleanGroupAssignments };
+};
 
 const standardStatusOptions = [
     { key: 'I', label: 'I', color: '#ef4444' }, // I = Incompleta
@@ -201,22 +320,32 @@ router.get('/', authMiddleware, async (req, res) => {
             { $set: { rowType: 'GROUPS' } }
         );
 
-        const extensions = await CustomTableTemplate.find({ school_id: schoolId, isActive: true })
-            .populate('assignedGroupId', 'nombre')
-            .populate('authorizedTeachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .populate('groupAssignments.groupId', 'nombre')
-            .populate('groupAssignments.teachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .sort({ createdAt: -1 })
-            .lean();
+        const rawExtensions = await populateTemplateQuery(
+            CustomTableTemplate.find({ school_id: schoolId, isActive: true }).sort({ createdAt: -1 })
+        ).lean();
 
+        // Evitar duplicados visuales de "Reflexión Serena" si existieran múltiples plantillas
+        let seenReflexion = false;
+        const extensions = rawExtensions
+            .filter(ext => {
+                if (/reflexi[oó]n\s*serena/i.test(ext.title || '')) {
+                    if (seenReflexion) return false;
+                    seenReflexion = true;
+                }
+                return true;
+            })
+            .map(normalizeExtensionPermissions);
+
+        // Incluir docentes, directivos, administradores, subdirección y coordinación (excluyendo padres y superadmin)
         const profesores = await User.find({
             school_id: schoolId,
-            role: { $in: ['profesor', 'admin'] }
-        }).select('_id nombre apellidoPaterno apellidoMaterno email role').sort({ nombre: 1 }).lean();
+            role: { $nin: ['padre', 'superadmin'] }
+        }).select(POPULATE_USER_FIELDS).sort({ nombre: 1 }).lean();
 
         const grupos = await Grupo.find({ school_id: schoolId })
             .select('_id nombre asesor')
-            .sort({ nombre: 1 }).lean();
+            .lean();
+        grupos.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', undefined, { numeric: true, sensitivity: 'base' }));
 
         res.json({ extensions, profesores, grupos });
     } catch (err) {
@@ -230,30 +359,28 @@ router.get('/:id', authMiddleware, async (req, res) => {
         const schoolId = req.user.school_id;
         const requestedGroupId = req.query.groupId;
 
-        const template = await CustomTableTemplate.findOne({ _id: req.params.id, school_id: schoolId })
-            .populate('assignedGroupId')
-            .populate('authorizedTeachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .populate('groupAssignments.groupId', 'nombre')
-            .populate('groupAssignments.teachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .lean();
+        const rawTemplate = await populateTemplateQuery(
+            CustomTableTemplate.findOne({ _id: req.params.id, school_id: schoolId })
+        ).lean();
 
-        if (!template) {
+        if (!rawTemplate) {
             return res.status(404).json({ msg: 'Tabla o extensión no encontrada' });
         }
 
+        const template = normalizeExtensionPermissions(rawTemplate);
+
         // Fetch all active groups for school
         const allSchoolGroups = await Grupo.find({ school_id: schoolId })
-            .populate({ path: 'profesoresAsignados.profesor', select: '_id nombre apellidoPaterno apellidoMaterno email role' })
-            .sort({ nombre: 1 })
+            .populate({ path: 'profesoresAsignados.profesor', select: POPULATE_USER_FIELDS })
             .lean();
-        allSchoolGroups.sort((a, b) => a.nombre.localeCompare(b.nombre, undefined, { numeric: true, sensitivity: 'base' }));
+        allSchoolGroups.sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', undefined, { numeric: true, sensitivity: 'base' }));
 
         const userIdStr = req.user._id.toString();
         const isUserAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
 
-        // Determine all group IDs authorized for this user
-        const isGloballyAuthorized = (template.authorizedTeachers || []).some(
-            t => (typeof t === 'object' ? t._id : t).toString() === userIdStr
+        // 1. Verificar permiso global (Administrador o en globalAuthorizedTeachers)
+        const isGloballyAuthorized = (template.globalAuthorizedTeachers || []).some(
+            t => extractIdStr(t) === userIdStr
         );
 
         const authorizedGroupIds = new Set();
@@ -261,65 +388,53 @@ router.get('/:id', authMiddleware, async (req, res) => {
         if (isUserAdmin || isGloballyAuthorized) {
             allSchoolGroups.forEach(g => authorizedGroupIds.add(g._id.toString()));
         } else {
-            // A. Check template groupAssignments
-            if (Array.isArray(template.groupAssignments)) {
-                template.groupAssignments.forEach(ga => {
-                    const gId = (typeof ga.groupId === 'object' ? ga.groupId._id : ga.groupId)?.toString();
-                    const teachers = ga.teachers || [];
-                    const isAssigned = teachers.some(
-                        t => (typeof t === 'object' ? t._id : t).toString() === userIdStr
-                    );
+            // 2. Verificar asignaciones específicas por grupo en groupEvaluators
+            if (Array.isArray(template.groupEvaluators)) {
+                template.groupEvaluators.forEach(ge => {
+                    const gId = extractIdStr(ge.groupId);
+                    const teacherIds = ge.teacherIds || [];
+                    const isAssigned = teacherIds.some(t => extractIdStr(t) === userIdStr);
                     if (gId && isAssigned) {
                         authorizedGroupIds.add(gId);
                     }
                 });
             }
 
-            // B. Check template.assignedGroupId
-            if (template.assignedGroupId) {
-                const assignedId = (typeof template.assignedGroupId === 'object' ? template.assignedGroupId._id : template.assignedGroupId)?.toString();
+            // 3. Compatibilidad para tablas creadas explícitamente para un único grupo (assignedGroupId)
+            if (authorizedGroupIds.size === 0 && template.assignedGroupId) {
+                const assignedId = extractIdStr(template.assignedGroupId);
                 const groupObj = allSchoolGroups.find(g => g._id.toString() === assignedId);
                 if (groupObj && Array.isArray(groupObj.profesoresAsignados)) {
                     const isProf = groupObj.profesoresAsignados.some(pa =>
-                        pa.profesor && (typeof pa.profesor === 'object' ? pa.profesor._id : pa.profesor).toString() === userIdStr
+                        pa.profesor && extractIdStr(pa.profesor) === userIdStr
                     );
                     if (isProf) authorizedGroupIds.add(assignedId);
                 }
             }
-
-            // C. Check groups where teacher is assigned in school structure (Grupo.profesoresAsignados)
-            allSchoolGroups.forEach(g => {
-                const isProfOfGroup = Array.isArray(g.profesoresAsignados) && g.profesoresAsignados.some(pa =>
-                    pa.profesor && (typeof pa.profesor === 'object' ? pa.profesor._id : pa.profesor).toString() === userIdStr
-                );
-                if (isProfOfGroup) {
-                    authorizedGroupIds.add(g._id.toString());
-                }
-            });
         }
 
+        // Filter groups strictly according to visibility rule
+        const visibleGroups = (isUserAdmin || isGloballyAuthorized)
+            ? allSchoolGroups
+            : allSchoolGroups.filter(g => authorizedGroupIds.has(g._id.toString()));
+
+        const hasNoAssignedGroups = !isUserAdmin && !isGloballyAuthorized && visibleGroups.length === 0;
+
         let selectedGroup = null;
-        if (template.rowType === 'STUDENTS') {
-            if (requestedGroupId === 'ALL') {
+        if (template.rowType === 'STUDENTS' && visibleGroups.length > 0) {
+            if (requestedGroupId === 'ALL' && (isUserAdmin || isGloballyAuthorized)) {
                 selectedGroup = { _id: 'ALL', nombre: 'Todos los Grupos' };
             } else if (requestedGroupId) {
-                selectedGroup = allSchoolGroups.find(g => g._id.toString() === requestedGroupId.toString());
-            }
-
-            // If requested group is missing or not authorized for professor, pick first authorized group
-            if (!selectedGroup || (!isUserAdmin && selectedGroup._id !== 'ALL' && !authorizedGroupIds.has(selectedGroup._id.toString()))) {
-                const firstAuthId = Array.from(authorizedGroupIds)[0];
-                if (firstAuthId) {
-                    selectedGroup = allSchoolGroups.find(g => g._id.toString() === firstAuthId);
-                }
+                selectedGroup = visibleGroups.find(g => g._id.toString() === requestedGroupId.toString()) || null;
             }
 
             if (!selectedGroup && template.assignedGroupId) {
-                const assignedId = (typeof template.assignedGroupId === 'object' ? template.assignedGroupId._id : template.assignedGroupId)?.toString();
-                selectedGroup = allSchoolGroups.find(g => g._id.toString() === assignedId);
+                const assignedId = extractIdStr(template.assignedGroupId);
+                selectedGroup = visibleGroups.find(g => g._id.toString() === assignedId) || null;
             }
-            if (!selectedGroup && allSchoolGroups.length > 0) {
-                selectedGroup = allSchoolGroups[0];
+
+            if (!selectedGroup) {
+                selectedGroup = visibleGroups[0];
             }
         }
 
@@ -346,11 +461,6 @@ router.get('/:id', authMiddleware, async (req, res) => {
             dataMap[r.rowEntityId] = dataObj;
             if (r.rowColorTag) colorMap[r.rowEntityId] = r.rowColorTag;
         });
-
-        // Filter groups for non-admin non-globally-authorized teachers
-        const visibleGroups = (isUserAdmin || isGloballyAuthorized)
-            ? allSchoolGroups
-            : allSchoolGroups.filter(g => authorizedGroupIds.has(g._id.toString()));
 
         let rows = [];
         if (template.rowType === 'STUDENTS') {
@@ -381,6 +491,8 @@ router.get('/:id', authMiddleware, async (req, res) => {
                     nombre: al.nombre,
                     apellidoPaterno: al.apellidoPaterno,
                     apellidoMaterno: al.apellidoMaterno || '',
+                    groupName: selectedGroup.nombre,
+                    groupId: selectedGroup._id.toString(),
                     esNuevoIngreso: !!al.esNuevoIngreso,
                     fechaIngreso: al.fechaIngreso || '',
                     esBaja: !!al.esBaja,
@@ -392,6 +504,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
         } else if (template.rowType === 'GROUPS') {
             rows = visibleGroups.map(g => ({
                 entityId: g._id.toString(),
+                groupId: g._id.toString(),
                 name: g.nombre,
                 asesor: g.asesor || '',
                 aula: g.aula || '',
@@ -400,14 +513,20 @@ router.get('/:id', authMiddleware, async (req, res) => {
             }));
         }
 
-        const canEdit = isUserAdmin || isGloballyAuthorized || (selectedGroup && authorizedGroupIds.has(selectedGroup._id.toString()));
+        const canEdit = isUserAdmin || isGloballyAuthorized || (
+            template.rowType === 'GROUPS'
+                ? visibleGroups.length > 0
+                : Boolean(selectedGroup && authorizedGroupIds.has(selectedGroup._id.toString()))
+        );
 
         res.json({
             template,
             rows,
             groups: visibleGroups,
             selectedGroup: selectedGroup ? { _id: selectedGroup._id, nombre: selectedGroup.nombre, asesor: selectedGroup.asesor, profesoresAsignados: selectedGroup.profesoresAsignados || [] } : null,
-            canEdit
+            canEdit,
+            isGloballyAuthorized,
+            hasNoAssignedGroups
         });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -418,11 +537,28 @@ router.get('/:id', authMiddleware, async (req, res) => {
 router.post('/', authMiddleware, isAdmin, async (req, res) => {
     try {
         const schoolId = req.user.school_id;
-        const { title, description, rowType, assignedGroupId, authorizedTeachers, groupAssignments, columns } = req.body;
+        const {
+            title,
+            description,
+            rowType,
+            assignedGroupId,
+            authorizedTeachers,
+            globalAuthorizedTeachers,
+            groupAssignments,
+            groupEvaluators,
+            columns
+        } = req.body;
 
         if (!title || !columns || !Array.isArray(columns) || columns.length === 0) {
             return res.status(400).json({ msg: 'El título y al menos una columna son obligatorios' });
         }
+
+        const { cleanGlobal, cleanGroupEvaluators, cleanGroupAssignments } = sanitizePermissionsPayload({
+            globalAuthorizedTeachers,
+            authorizedTeachers,
+            groupEvaluators,
+            groupAssignments
+        });
 
         const template = new CustomTableTemplate({
             school_id: schoolId,
@@ -430,20 +566,20 @@ router.post('/', authMiddleware, isAdmin, async (req, res) => {
             description: description || '',
             rowType: rowType || 'STUDENTS',
             assignedGroupId: assignedGroupId || null,
-            authorizedTeachers: Array.isArray(authorizedTeachers) ? authorizedTeachers : [],
-            groupAssignments: Array.isArray(groupAssignments) ? groupAssignments : [],
+            authorizedTeachers: cleanGlobal || [],
+            globalAuthorizedTeachers: cleanGlobal || [],
+            groupAssignments: cleanGroupAssignments || [],
+            groupEvaluators: cleanGroupEvaluators || [],
             columns
         });
 
         await template.save();
 
-        const populated = await CustomTableTemplate.findById(template._id)
-            .populate('assignedGroupId', 'nombre')
-            .populate('authorizedTeachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .populate('groupAssignments.groupId', 'nombre')
-            .populate('groupAssignments.teachers', 'nombre apellidoPaterno apellidoMaterno email role');
+        const populated = await populateTemplateQuery(
+            CustomTableTemplate.findById(template._id)
+        ).lean();
 
-        res.status(201).json(populated);
+        res.status(201).json(normalizeExtensionPermissions(populated));
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -453,30 +589,51 @@ router.post('/', authMiddleware, isAdmin, async (req, res) => {
 router.put('/:id', authMiddleware, isAdmin, async (req, res) => {
     try {
         const schoolId = req.user.school_id;
-        const { title, description, rowType, assignedGroupId, authorizedTeachers, groupAssignments, columns } = req.body;
+        const {
+            title,
+            description,
+            rowType,
+            assignedGroupId,
+            authorizedTeachers,
+            globalAuthorizedTeachers,
+            groupAssignments,
+            groupEvaluators,
+            columns
+        } = req.body;
 
         const template = await CustomTableTemplate.findOne({ _id: req.params.id, school_id: schoolId });
         if (!template) {
             return res.status(404).json({ msg: 'Extensión no encontrada' });
         }
 
+        const { cleanGlobal, cleanGroupEvaluators, cleanGroupAssignments } = sanitizePermissionsPayload({
+            globalAuthorizedTeachers,
+            authorizedTeachers,
+            groupEvaluators,
+            groupAssignments
+        });
+
         if (title) template.title = title;
         if (description !== undefined) template.description = description;
         if (rowType) template.rowType = rowType;
-        template.assignedGroupId = assignedGroupId || null;
-        if (Array.isArray(authorizedTeachers)) template.authorizedTeachers = authorizedTeachers;
-        if (Array.isArray(groupAssignments)) template.groupAssignments = groupAssignments;
+        if (assignedGroupId !== undefined) template.assignedGroupId = assignedGroupId || null;
+        if (cleanGlobal !== null) {
+            template.authorizedTeachers = cleanGlobal;
+            template.globalAuthorizedTeachers = cleanGlobal;
+        }
+        if (cleanGroupEvaluators !== null) {
+            template.groupEvaluators = cleanGroupEvaluators;
+            template.groupAssignments = cleanGroupAssignments;
+        }
         if (Array.isArray(columns)) template.columns = columns;
 
         await template.save();
 
-        const populated = await CustomTableTemplate.findById(template._id)
-            .populate('assignedGroupId', 'nombre')
-            .populate('authorizedTeachers', 'nombre apellidoPaterno apellidoMaterno email role')
-            .populate('groupAssignments.groupId', 'nombre')
-            .populate('groupAssignments.teachers', 'nombre apellidoPaterno apellidoMaterno email role');
+        const populated = await populateTemplateQuery(
+            CustomTableTemplate.findById(template._id)
+        ).lean();
 
-        res.json(populated);
+        res.json(normalizeExtensionPermissions(populated));
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
@@ -594,68 +751,47 @@ router.patch('/:id/cell', authMiddleware, async (req, res) => {
             return res.status(404).json({ msg: 'Tabla o extensión no encontrada' });
         }
 
-        // Authorization check
+        // Authorization check (strictly aligned with globalAuthorizedTeachers + groupEvaluators)
+        const normalizedTpl = normalizeExtensionPermissions(template);
         const userIdStr = req.user._id.toString();
         const isUserAdmin = req.user.role === 'admin' || req.user.role === 'superadmin';
-        let isAuthorizedTeacher = (template.authorizedTeachers || []).some(
-            t => (typeof t === 'object' ? t._id : t).toString() === userIdStr
+        let isAuthorizedTeacher = (normalizedTpl.globalAuthorizedTeachers || []).some(
+            t => extractIdStr(t) === userIdStr
         );
 
-        if (!isAuthorizedTeacher && groupId && groupId !== 'ALL' && template.groupAssignments) {
-            const groupAssign = template.groupAssignments.find(
-                ga => (typeof ga.groupId === 'object' ? ga.groupId._id : ga.groupId).toString() === groupId.toString()
+        let targetGroupIdStr = groupId && groupId !== 'ALL' ? String(groupId) : '';
+        if (!targetGroupIdStr && template.rowType === 'GROUPS' && rowEntityId) {
+            targetGroupIdStr = String(rowEntityId);
+        }
+        if (!targetGroupIdStr && rowEntityId && rowEntityId !== 'ALL') {
+            const ownerGroup = await Grupo.findOne({ school_id: schoolId, 'alumnos._id': rowEntityId }).select('_id').lean();
+            if (ownerGroup) targetGroupIdStr = ownerGroup._id.toString();
+        }
+
+        if (!isAuthorizedTeacher && targetGroupIdStr && Array.isArray(normalizedTpl.groupEvaluators)) {
+            const groupAssign = normalizedTpl.groupEvaluators.find(
+                ge => extractIdStr(ge.groupId) === targetGroupIdStr
             );
-            if (groupAssign && groupAssign.teachers) {
-                isAuthorizedTeacher = groupAssign.teachers.some(
-                    t => (typeof t === 'object' ? t._id : t).toString() === userIdStr
+            if (groupAssign && Array.isArray(groupAssign.teacherIds)) {
+                isAuthorizedTeacher = groupAssign.teacherIds.some(
+                    t => extractIdStr(t) === userIdStr
                 );
             }
         }
 
-        if (!isAuthorizedTeacher && (groupId === 'ALL' || !groupId) && template.groupAssignments) {
-            isAuthorizedTeacher = template.groupAssignments.some(ga => 
-                (ga.teachers || []).some(t => (typeof t === 'object' ? t._id : t).toString() === userIdStr)
-            );
-        }
-
-        // Check assignedGroupId if set on template
+        // Check assignedGroupId if explicitly set on template
         if (!isAuthorizedTeacher && template.assignedGroupId) {
-            const assignedId = (typeof template.assignedGroupId === 'object' ? template.assignedGroupId._id : template.assignedGroupId)?.toString();
+            const assignedId = extractIdStr(template.assignedGroupId);
             const groupObj = await Grupo.findOne({ _id: assignedId, school_id: schoolId }).select('profesoresAsignados').lean();
             if (groupObj && Array.isArray(groupObj.profesoresAsignados)) {
                 isAuthorizedTeacher = groupObj.profesoresAsignados.some(
-                    pa => pa.profesor && (typeof pa.profesor === 'object' ? pa.profesor._id : pa.profesor).toString() === userIdStr
+                    pa => pa.profesor && extractIdStr(pa.profesor) === userIdStr
                 );
-            }
-        }
-
-        // Check if teacher is assigned to the specific group or student row in Grupo.profesoresAsignados
-        if (!isAuthorizedTeacher) {
-            let targetGroup = null;
-            if (groupId && groupId !== 'ALL') {
-                targetGroup = await Grupo.findOne({ _id: groupId, school_id: schoolId }).select('profesoresAsignados').lean();
-            } else if (rowEntityId && rowEntityId !== 'ALL') {
-                targetGroup = await Grupo.findOne({ school_id: schoolId, 'alumnos._id': rowEntityId }).select('profesoresAsignados').lean();
-            }
-
-            if (targetGroup && Array.isArray(targetGroup.profesoresAsignados)) {
-                isAuthorizedTeacher = targetGroup.profesoresAsignados.some(
-                    pa => pa.profesor && (typeof pa.profesor === 'object' ? pa.profesor._id : pa.profesor).toString() === userIdStr
-                );
-            } else {
-                // If groupId is 'ALL', check if teacher is assigned to ANY group in the school
-                const anyAssignedGroup = await Grupo.findOne({
-                    school_id: schoolId,
-                    'profesoresAsignados.profesor': req.user._id
-                }).select('_id').lean();
-                if (anyAssignedGroup) {
-                    isAuthorizedTeacher = true;
-                }
             }
         }
 
         if (!isUserAdmin && !isAuthorizedTeacher) {
-            return res.status(403).json({ msg: 'No tienes permiso para modificar esta tabla' });
+            return res.status(403).json({ msg: 'No tienes permiso para modificar esta tabla o grupo' });
         }
 
         let record = await CustomTableRowData.findOne({

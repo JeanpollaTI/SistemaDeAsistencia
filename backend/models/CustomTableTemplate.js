@@ -32,6 +32,20 @@ const groupAssignmentSchema = new mongoose.Schema({
   ]
 }, { _id: false });
 
+const groupEvaluatorSchema = new mongoose.Schema({
+  groupId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Grupo",
+    required: true
+  },
+  teacherIds: [
+    {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    }
+  ]
+}, { _id: false });
+
 const customTableTemplateSchema = new mongoose.Schema(
   {
     school_id: {
@@ -66,7 +80,14 @@ const customTableTemplateSchema = new mongoose.Schema(
         ref: "User"
       }
     ],
+    globalAuthorizedTeachers: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+      }
+    ],
     groupAssignments: [groupAssignmentSchema],
+    groupEvaluators: [groupEvaluatorSchema],
     columns: [columnSchema],
     attachedFiles: [
       {
