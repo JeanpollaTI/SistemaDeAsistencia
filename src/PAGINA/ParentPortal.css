@@ -57,49 +57,56 @@
     font-size: 0.95rem;
 }
 
-.input-group {
+.portal-login-card .portal-input-group {
     position: relative;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
     text-align: left;
+    background: transparent;
+    padding: 0;
+    border: none;
 }
 
-.input-icon {
+.portal-login-card .input-icon {
     position: absolute;
-    left: 14px;
+    left: 15px;
     top: 50%;
     transform: translateY(-50%);
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 1.1rem;
+    color: #00CBCB;
+    font-size: 1.05rem;
+    pointer-events: none;
+    z-index: 2;
 }
 
-.input-group input {
+.portal-login-card .portal-input-group input {
     width: 100%;
-    padding: 14px 14px 14px 45px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.05);
+    padding: 14px 16px 14px 46px;
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    background: rgba(8, 14, 22, 0.85);
     border-radius: 12px;
-    font-size: 1rem;
+    font-size: 0.98rem;
     color: #ffffff !important;
-    transition: all 0.3s;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+    box-sizing: border-box;
 }
 
-.input-group input::placeholder {
-    color: rgba(255, 255, 255, 0.6) !important;
+.portal-login-card .portal-input-group input::placeholder {
+    color: rgba(203, 213, 225, 0.65) !important;
+    opacity: 1;
 }
 
-.input-group input:focus {
+.portal-login-card .portal-input-group input:focus {
     outline: none;
     border-color: #00CBCB;
-    background: rgba(0, 0, 0, 0.6) !important; /* Force dark background when focused */
-    box-shadow: 0 0 15px rgba(0, 203, 203, 0.2);
+    background: rgba(6, 12, 20, 0.95) !important;
+    box-shadow: 0 0 0 3px rgba(0, 203, 203, 0.2);
 }
 
 /* Fix for Chrome/Edge Autofill masking the background with white */
-.input-group input:-webkit-autofill,
-.input-group input:-webkit-autofill:hover, 
-.input-group input:-webkit-autofill:focus, 
-.input-group input:-webkit-autofill:active{
-    -webkit-box-shadow: 0 0 0 30px #111 inset !important;
+.portal-login-card .portal-input-group input:-webkit-autofill,
+.portal-login-card .portal-input-group input:-webkit-autofill:hover, 
+.portal-login-card .portal-input-group input:-webkit-autofill:focus, 
+.portal-login-card .portal-input-group input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 30px #080e16 inset !important;
     -webkit-text-fill-color: #ffffff !important;
     transition: background-color 5000s ease-in-out 0s;
 }

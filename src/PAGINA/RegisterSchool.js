@@ -1,8 +1,20 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './RegisterSchool.css';
-import { FaSchool, FaEnvelope, FaLock, FaImage, FaGraduationCap, FaCalendarAlt, FaCheckCircle, FaArrowRight, FaArrowLeft, FaCreditCard } from 'react-icons/fa';
+import {
+    FaSchool,
+    FaEnvelope,
+    FaLock,
+    FaGraduationCap,
+    FaCalendarAlt,
+    FaCheckCircle,
+    FaArrowRight,
+    FaArrowLeft,
+    FaExclamationCircle
+} from 'react-icons/fa';
 import DynamicBackground from '../COMPONENTE/DynamicBackground';
+
+const STEP_LABELS = ['Cuenta', 'Institución', 'Configuración'];
 
 const RegisterSchool = () => {
     const navigate = useNavigate();
@@ -20,22 +32,27 @@ const RegisterSchool = () => {
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
+        if (error) setError("");
     };
 
     const nextStep = () => {
         if (step === 1) {
-            if (!formData.email || !formData.password) {
-                setError("Por favor completa las credenciales.");
+            if (!formData.email.trim() || !formData.password) {
+                setError("Por favor completa el correo y la contraseña.");
                 return;
             }
-            const domain = formData.email.split('@')[1];
+            const domain = formData.email.trim().toLowerCase().split('@')[1];
             if (domain !== 'gmail.com' && domain !== 'iea.edu.mx') {
                 setError("Solo se permiten correos @gmail.com o @iea.edu.mx");
                 return;
             }
+            if (formData.password.length < 6) {
+                setError("La contraseña debe tener al menos 6 caracteres.");
+                return;
+            }
         }
-        if (step === 2 && !formData.schoolName) {
-            setError("El nombre de la escuela es obligatorio.");
+        if (step === 2 && !formData.schoolName.trim()) {
+            setError("El nombre oficial de la escuela es obligatorio.");
             return;
         }
         if (step === 3) {
@@ -46,7 +63,10 @@ const RegisterSchool = () => {
         setError("");
     };
 
-    const prevStep = () => setStep(step - 1);
+    const prevStep = () => {
+        setStep(step - 1);
+        setError("");
+    };
 
     const handleSubmit = async () => {
         setLoading(true);
@@ -55,7 +75,11 @@ const RegisterSchool = () => {
             const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:5000'}/api/register-school/register-institutional`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData)
+                body: JSON.stringify({
+                    ...formData,
+                    email: formData.email.trim().toLowerCase(),
+                    schoolName: formData.schoolName.trim(),
+                })
             });
 
             const data = await response.json();
@@ -64,11 +88,9 @@ const RegisterSchool = () => {
                 throw new Error(detailedError);
             }
 
-            // Redirigir a Stripe Checkout o a Login
             if (data.url) {
                 window.location.href = data.url;
             } else {
-                // Modo Prueba: Redirigir a login con mensaje
                 navigate('/login?registered=trial');
             }
         } catch (err) {
@@ -77,70 +99,131 @@ const RegisterSchool = () => {
         }
     };
 
+    const handleKeyDown = (e) => {
+        if (e.key === 'Enter' && !loading) {
+            e.preventDefault();
+            nextStep();
+        }
+    };
+
     const renderStep = () => {
         switch (step) {
             case 1:
                 return (
-                    <div className="form-step fade-in">
-                        <h3><FaLock /> Cuenta del Administrador</h3>
-                        <p className="step-desc">Usa un correo institucional o personal para gestionar tu escuela.</p>
-                        <div className="input-group">
-                            <label><FaEnvelope /> Gmail o IEA.EDU.MX</label>
+                    <div className="reg-step fade-in">
+                        <div className="reg-step-head">
+                            <span className="reg-step-icon"><FaLock /></span>
+                            <div>
+                                <h3>Cuenta del Administrador</h3>
+                                <p className="reg-step-desc">
+                                    Usa un correo institucional o personal para administrar tu escuela.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="reg-field-card">
+                            <label htmlFor="reg-email">
+                                <FaEnvelope className="reg-label-icon" /> Correo electrónico (Gmail o IEA.EDU.MX)
+                            </label>
                             <input
+                                id="reg-email"
                                 type="email"
                                 name="email"
                                 value={formData.email}
                                 onChange={handleChange}
-                                placeholder="ejemplo@gmail.com"
+                                onKeyDown={handleKeyDown}
+                                placeholder="ejemplo@gmail.com o nombre@iea.edu.mx"
+                                autoComplete="email"
                             />
                         </div>
-                        <div className="input-group">
-                            <label><FaLock /> Contraseña Maestra</label>
+
+                        <div className="reg-field-card">
+                            <label htmlFor="reg-password">
+                                <FaLock className="reg-label-icon" /> Contraseña Maestra
+                            </label>
                             <input
+                                id="reg-password"
                                 type="password"
                                 name="password"
                                 value={formData.password}
                                 onChange={handleChange}
-                                placeholder="Mínimo 8 caracteres"
+                                onKeyDown={handleKeyDown}
+                                placeholder="Crea una contraseña segura (mínimo 8 caracteres)"
+                                autoComplete="new-password"
                             />
                         </div>
                     </div>
                 );
             case 2:
                 return (
-                    <div className="form-step fade-in">
-                        <h3><FaSchool /> Datos de la Institución</h3>
-                        <p className="step-desc">Ingresa el nombre oficial de tu escuela para comenzar la configuración.</p>
-                        <div className="input-group">
-                            <label>Nombre Oficial</label>
+                    <div className="reg-step fade-in">
+                        <div className="reg-step-head">
+                            <span className="reg-step-icon"><FaSchool /></span>
+                            <div>
+                                <h3>Datos de la Institución</h3>
+                                <p className="reg-step-desc">
+                                    Ingresa el nombre oficial de tu escuela para configurar tu espacio de trabajo.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="reg-field-card">
+                            <label htmlFor="reg-school-name">
+                                <FaSchool className="reg-label-icon" /> Nombre Oficial de la Escuela
+                            </label>
                             <input
+                                id="reg-school-name"
                                 type="text"
                                 name="schoolName"
                                 value={formData.schoolName}
                                 onChange={handleChange}
-                                placeholder="Ej: Secundaria General No. 9"
+                                onKeyDown={handleKeyDown}
+                                placeholder="Ej: Escuela Secundaria General No. 9"
                             />
                         </div>
                     </div>
                 );
             case 3:
                 return (
-                    <div className="form-step fade-in">
-                        <h3><FaGraduationCap /> Configuración Académica</h3>
-                        <p className="step-desc">Configura el nivel y los periodos de evaluación iniciales.</p>
-                        <div className="input-grid">
-                            <div className="input-group">
-                                <label>Nivel Educativo</label>
-                                <select name="schoolType" value={formData.schoolType} onChange={handleChange}>
+                    <div className="reg-step fade-in">
+                        <div className="reg-step-head">
+                            <span className="reg-step-icon"><FaGraduationCap /></span>
+                            <div>
+                                <h3>Configuración Académica</h3>
+                                <p className="reg-step-desc">
+                                    Selecciona el nivel educativo y los periodos de evaluación iniciales.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="reg-input-grid">
+                            <div className="reg-field-card">
+                                <label htmlFor="reg-school-type">
+                                    <FaGraduationCap className="reg-label-icon" /> Nivel Educativo
+                                </label>
+                                <select
+                                    id="reg-school-type"
+                                    name="schoolType"
+                                    value={formData.schoolType}
+                                    onChange={handleChange}
+                                >
                                     <option value="Primaria">Primaria</option>
                                     <option value="Secundaria">Secundaria</option>
                                     <option value="Preparatoria">Preparatoria</option>
                                     <option value="Universidad">Universidad</option>
                                 </select>
                             </div>
-                            <div className="input-group">
-                                <label><FaCalendarAlt /> Periodo de Evaluación</label>
-                                <select name="evaluationPeriod" value={formData.evaluationPeriod} onChange={handleChange}>
+
+                            <div className="reg-field-card">
+                                <label htmlFor="reg-eval-period">
+                                    <FaCalendarAlt className="reg-label-icon" /> Periodo de Evaluación
+                                </label>
+                                <select
+                                    id="reg-eval-period"
+                                    name="evaluationPeriod"
+                                    value={formData.evaluationPeriod}
+                                    onChange={handleChange}
+                                >
                                     <option value="Parcial">Parciales / Periodos</option>
                                     <option value="Bimestre">Bimestral</option>
                                     <option value="Trimestre">Trimestral</option>
@@ -149,23 +232,18 @@ const RegisterSchool = () => {
                                 </select>
                             </div>
                         </div>
-                        <div className="trial-info-box fade-in" style={{ 
-                            marginTop: '2.5rem', 
-                            border: '1px solid rgba(0, 203, 203, 0.3)', 
-                            background: 'rgba(0, 122, 122, 0.1)',
-                            padding: '2rem',
-                            borderRadius: '20px',
-                            backdropFilter: 'blur(10px)',
-                            textAlign: 'center'
-                        }}>
-                            <h3 style={{ color: '#00CBCB', marginBottom: '1rem' }}>
-                                <FaCheckCircle /> ¡Acceso Inmediato Garantizado!
-                            </h3>
-                            <p style={{ fontSize: '1.1rem', color: 'white', marginBottom: '1.5rem' }}>
-                                Al registrarte, tu institución obtendrá **3 días de PRUEBA GRATUITA** con todas las funciones premium activas.
+
+                        <div className="reg-trial-box fade-in">
+                            <div className="reg-trial-title">
+                                <FaCheckCircle />
+                                <span>¡Acceso Inmediato Garantizado!</span>
+                            </div>
+                            <p className="reg-trial-text">
+                                Al registrarte, tu institución obtendrá{' '}
+                                <strong>3 días de PRUEBA GRATUITA</strong> con todas las funciones premium activas.
                             </p>
-                            <div style={{ display: 'inline-block', padding: '10px 20px', background: 'rgba(255,255,255,0.05)', borderRadius: '10px', fontSize: '0.9rem', color: '#aaa' }}>
-                                Después del periodo de prueba, contacta a tu supervisor para la activación manual.
+                            <div className="reg-trial-note">
+                                Después del periodo de prueba, contacta a soporte para activar tu licencia.
                             </div>
                         </div>
                     </div>
@@ -176,43 +254,66 @@ const RegisterSchool = () => {
     };
 
     return (
-        <div className="register-school-wrapper">
+        <div className="register-school-wrapper dark-theme">
             <DynamicBackground />
             <div className="register-card">
                 <div className="wizard-header">
                     <div className="wizard-logo">
-                        <FaGraduationCap /> <span>SCHOLARIS</span>
+                        <FaGraduationCap className="wizard-logo-icon" />
+                        <span>SCHOLARIS</span>
                     </div>
-                    <div className="step-indicator">
-                        <div className={`dot ${step >= 1 ? 'active' : ''}`}>1</div>
-                        <div className={`line ${step >= 2 ? 'active' : ''}`}></div>
-                        <div className={`dot ${step >= 2 ? 'active' : ''}`}>2</div>
-                        <div className={`line ${step >= 3 ? 'active' : ''}`}></div>
-                        <div className={`dot ${step >= 3 ? 'active' : ''}`}>3</div>
+                    <p className="wizard-header-sub">Registro de Nueva Institución</p>
+
+                    <div className="reg-stepper">
+                        {STEP_LABELS.map((label, idx) => {
+                            const num = idx + 1;
+                            const isActive = step === num;
+                            const isDone = step > num;
+                            return (
+                                <React.Fragment key={label}>
+                                    <div className={`reg-stepper-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}>
+                                        <span className="reg-dot">{isDone ? '✓' : num}</span>
+                                        <span className="reg-dot-label">{label}</span>
+                                    </div>
+                                    {num < STEP_LABELS.length && (
+                                        <div className={`reg-line ${step > num ? 'active' : ''}`} />
+                                    )}
+                                </React.Fragment>
+                            );
+                        })}
                     </div>
                 </div>
 
                 <div className="wizard-body">
-                    {error && <div className="error-message">{error}</div>}
+                    {error && (
+                        <div className="reg-error-message">
+                            <FaExclamationCircle />
+                            <span>{error}</span>
+                        </div>
+                    )}
                     {renderStep()}
                 </div>
 
-                {step < 4 && (
-                    <div className="wizard-footer">
-                        {step > 1 && (
-                            <button className="nav-btn prev" onClick={prevStep}>
-                                <FaArrowLeft /> Atrás
-                            </button>
-                        )}
-                        <button
-                            className="nav-btn next"
-                            onClick={nextStep}
-                            disabled={loading}
-                        >
-                            {step === 3 ? (loading ? "Iniciando Prueba..." : "Registrar e Iniciar Prueba (3 Días Gratis)") : "Siguiente"} {step !== 3 && <FaArrowRight />}
+                <div className="wizard-footer">
+                    {step > 1 ? (
+                        <button type="button" className="reg-nav-btn prev" onClick={prevStep} disabled={loading}>
+                            <FaArrowLeft /> Atrás
                         </button>
-                    </div>
-                )}
+                    ) : (
+                        <span />
+                    )}
+                    <button
+                        type="button"
+                        className="reg-nav-btn next"
+                        onClick={nextStep}
+                        disabled={loading}
+                    >
+                        {step === 3
+                            ? (loading ? "Iniciando Prueba..." : "Registrar e Iniciar Prueba (3 Días Gratis)")
+                            : "Siguiente"}
+                        {step !== 3 && <FaArrowRight />}
+                    </button>
+                </div>
             </div>
         </div>
     );

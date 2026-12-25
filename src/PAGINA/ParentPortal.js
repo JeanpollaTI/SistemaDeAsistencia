@@ -257,10 +257,10 @@ function ParentPortal() {
                         <>
                             <FaGraduationCap className="portal-logo-icon" />
                             <h2>Portal de Padres y Alumnos</h2>
-                            <p>Ingresa la matrícula del alumno y tu número de teléfono registrado.</p>
+                            <p>Ingresa la matrícula del alumno y tu correo o número de teléfono registrado.</p>
 
                             <form onSubmit={handleLogin}>
-                                <div className="input-group">
+                                <div className="portal-input-group">
                                     <FaIdCard className="input-icon" />
                                     <input
                                         type="text"
@@ -270,11 +270,11 @@ function ParentPortal() {
                                         required
                                     />
                                 </div>
-                                <div className="input-group">
+                                <div className="portal-input-group">
                                     <FaPhone className="input-icon" />
                                     <input
-                                        type="tel"
-                                        placeholder="Número de teléfono registrado"
+                                        type="text"
+                                        placeholder="Correo o número de teléfono registrado"
                                         value={loginData.telefono}
                                         onChange={(e) => setLoginData({ ...loginData, telefono: e.target.value })}
                                         required
@@ -306,7 +306,7 @@ function ParentPortal() {
                             )}
 
                             <form onSubmit={(e) => handleSendEmailOtp(e, false)}>
-                                <div className="input-group">
+                                <div className="portal-input-group">
                                     <FaEnvelope className="input-icon" />
                                     <input
                                         type="email"
@@ -346,7 +346,7 @@ function ParentPortal() {
                             </p>
 
                             <form onSubmit={handleVerifyOtp}>
-                                <div className="input-group">
+                                <div className="portal-input-group">
                                     <input
                                         type="text"
                                         inputMode="numeric"

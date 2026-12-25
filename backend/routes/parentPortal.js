@@ -133,27 +133,34 @@ router.post("/login", async (req, res) => {
     const storedEmail = String(alumno.emailPadre || "").trim().toLowerCase();
     const isInputEmail = cleanPhoneInput.includes("@");
 
-    // Validar coincidencia de teléfono (o correo legacy si el alumno no tenía teléfono aún)
-    if (storedPhone) {
-      const matchesStoredPhone = phonesMatch(storedPhone, cleanPhoneInput);
-      const matchesStoredEmail = isInputEmail && storedEmail && storedEmail === cleanPhoneInput.toLowerCase();
+    // Validar coincidencia con correo o teléfono registrado (sin borrar teléfonos)
+    if (storedPhone || storedEmail) {
+      const matchesStoredPhone = storedPhone ? phonesMatch(storedPhone, cleanPhoneInput) : false;
+      const matchesStoredEmail = isInputEmail && storedEmail ? storedEmail === cleanPhoneInput.toLowerCase() : false;
 
       if (!matchesStoredPhone && !matchesStoredEmail) {
         return res.status(400).json({
-          msg: "El número de teléfono ingresado no coincide con el registrado para esta matrícula. Verifica tus datos o contacta a la administración de la escuela.",
+          msg: "El correo o número de teléfono ingresado no coincide con el registrado para esta matrícula. Verifica tus datos o contacta a la administración de la escuela.",
         });
       }
     } else {
-      // El alumno todavía no tiene teléfono vinculado en BD
+      // El alumno todavía no tiene teléfono ni correo vinculado en BD
       if (isInputEmail) {
-        return res.status(400).json({
-          msg: "Por favor ingresa tu número de teléfono para identificarte. En el siguiente paso vincularemos tu correo electrónico.",
+        if (!/^\S+@\S+\.\S+$/.test(cleanPhoneInput.toLowerCase())) {
+          return res.status(400).json({ msg: "Por favor ingresa un correo electrónico válido." });
+        }
+        return res.json({
+          requiresEmailLink: true,
+          suggestedEmail: cleanPhoneInput.toLowerCase(),
+          phone: cleanPhoneInput.toLowerCase(),
+          alumno: formatAlumnoSummary(alumno, grupo, school),
+          msg: "Por temas de seguridad y protección de datos del alumno, hemos agregado la verificación por correo electrónico. Confirma tu correo para recibir un código de verificación.",
         });
       }
 
       const phoneDigits = normalizePhone(cleanPhoneInput);
       if (phoneDigits.length < 7) {
-        return res.status(400).json({ msg: "Ingresa un número de teléfono válido (al menos 7 dígitos)." });
+        return res.status(400).json({ msg: "Ingresa un número de teléfono válido (al menos 7 dígitos) o un correo electrónico." });
       }
 
       if (!confirmLink) {
@@ -171,33 +178,34 @@ router.post("/login", async (req, res) => {
     }
 
     const alumnoSummary = formatAlumnoSummary(alumno, grupo, school);
+    const verifiedIdentifier = alumno.telefonoPadre || alumno.emailPadre || cleanPhoneInput;
 
     // CASO 1: Ese teléfono/alumno AÚN NO tiene un correo vinculado y verificado
     if (!alumno.emailPadre || !alumno.emailPadreVerificado) {
       return res.json({
         requiresEmailLink: true,
-        suggestedEmail: alumno.emailPadre || "",
-        phone: alumno.telefonoPadre || cleanPhoneInput,
+        suggestedEmail: alumno.emailPadre || (isInputEmail ? cleanPhoneInput.toLowerCase() : ""),
+        phone: verifiedIdentifier,
         alumno: alumnoSummary,
         msg: "Por temas de seguridad y protección de datos del alumno, hemos agregado la verificación por correo electrónico. Vincula tu correo para recibir un código de confirmación.",
       });
     }
 
-    // CASO 2: Ese teléfono YA tiene un correo verificado -> enviar OTP automáticamente
+    // CASO 2: Ese teléfono/correo YA está verificado -> enviar OTP automáticamente
     try {
       const sendResult = await createAndSendParentOtp({
         email: alumno.emailPadre,
         purpose: "parent_login",
         grupo,
         alumno,
-        telefono: alumno.telefonoPadre,
+        telefono: alumno.telefonoPadre || "",
       });
 
       return res.json({
         requiresOtp: true,
         mode: "login",
         maskedEmail: maskEmail(alumno.emailPadre),
-        phone: alumno.telefonoPadre,
+        phone: verifiedIdentifier,
         cooldown: sendResult.throttled ? sendResult.retryAfter : sendResult.cooldown,
         alumno: alumnoSummary,
         msg: sendResult.throttled
@@ -235,8 +243,14 @@ router.post("/send-email-otp", async (req, res) => {
     }
 
     const storedPhone = String(alumno.telefonoPadre || "").trim();
-    if (!storedPhone || !phonesMatch(storedPhone, rawPhone)) {
-      return res.status(403).json({ msg: "El teléfono no coincide con el registrado para este alumno." });
+    const storedEmail = String(alumno.emailPadre || "").trim().toLowerCase();
+    const rawIdentifierLower = rawPhone.toLowerCase();
+    const matchesPhone = storedPhone ? phonesMatch(storedPhone, rawPhone) : false;
+    const matchesEmail = storedEmail ? storedEmail === rawIdentifierLower : false;
+    const isFreshEmailLink = !storedPhone && !storedEmail && rawIdentifierLower.includes("@");
+
+    if (!matchesPhone && !matchesEmail && !isFreshEmailLink) {
+      return res.status(403).json({ msg: "El correo o teléfono no coincide con el registrado para este alumno." });
     }
 
     const targetEmail =
@@ -304,8 +318,14 @@ router.post("/verify-email-otp", async (req, res) => {
     }
 
     const storedPhone = String(alumno.telefonoPadre || "").trim();
-    if (!storedPhone || !phonesMatch(storedPhone, rawPhone)) {
-      return res.status(403).json({ msg: "El teléfono no coincide con el registrado para este alumno." });
+    const storedEmail = String(alumno.emailPadre || "").trim().toLowerCase();
+    const rawIdentifierLower = rawPhone.toLowerCase();
+    const matchesPhone = storedPhone ? phonesMatch(storedPhone, rawPhone) : false;
+    const matchesEmail = storedEmail ? storedEmail === rawIdentifierLower : false;
+    const isFreshEmailLink = !storedPhone && !storedEmail && rawIdentifierLower.includes("@");
+
+    if (!matchesPhone && !matchesEmail && !isFreshEmailLink) {
+      return res.status(403).json({ msg: "El correo o teléfono no coincide con el registrado para este alumno." });
     }
 
     const school = await School.findById(grupo.school_id).select("name subscription");
