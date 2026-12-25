@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { FaEnvelope, FaKey, FaLock, FaCheckCircle, FaArrowLeft, FaRedo } from "react-icons/fa";
+import { AuthContext } from "./AuthContext";
 import { useNotification } from "../COMPONENTE/NotificationContext";
 import DynamicBackground from "../COMPONENTE/DynamicBackground";
 import LoadingOverlay from "../COMPONENTE/LoadingOverlay";
@@ -10,6 +11,7 @@ import "./Password.css";
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:5000";
 
 function Password() {
+  const { login } = useContext(AuthContext);
   const { showAlert } = useNotification();
   const navigate = useNavigate();
 
@@ -139,9 +141,51 @@ function Password() {
     }
   };
 
-  const handleSkipToLogin = () => {
-    showAlert("Proceso cancelado. Tu contraseña actual no fue modificada.", "info");
-    navigate("/login");
+  const handleSkipAndEnter = async () => {
+    setLoading(true);
+    setMessage("");
+    setIsError(false);
+
+    try {
+      const res = await axios.post(`${API_URL}/auth/verify-otp-login`, {
+        email,
+        code,
+        resetToken,
+      });
+
+      if (!res.data?.token || !res.data?.user) {
+        setIsError(true);
+        setMessage("No se recibió una sesión válida del servidor. Inténtalo de nuevo.");
+        return;
+      }
+
+      login(res.data.user, res.data.token);
+      showAlert(
+        res.data.msg || `¡Bienvenido de nuevo, ${res.data.user.nombre.split(" ")[0]}!`,
+        "success"
+      );
+
+      switch (res.data.user.role) {
+        case "superadmin":
+          navigate("/manager-dashboard", { replace: true });
+          break;
+        case "admin":
+        case "profesor":
+          navigate("/", { replace: true });
+          break;
+        default:
+          navigate("/perfil", { replace: true });
+          break;
+      }
+    } catch (err) {
+      setIsError(true);
+      setMessage(
+        err.response?.data?.msg ||
+          "No pudimos iniciar tu sesión automáticamente. Solicita un nuevo código."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -293,10 +337,10 @@ function Password() {
               <button
                 type="button"
                 className="password-secondary-btn"
-                onClick={handleSkipToLogin}
+                onClick={handleSkipAndEnter}
                 disabled={loading}
               >
-                Saltar / Volver al inicio
+                {loading ? "Ingresando..." : "Saltar y entrar a mi cuenta"}
               </button>
             </form>
           </>

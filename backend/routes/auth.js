@@ -496,4 +496,95 @@ router.post("/reset-password", async (req, res) => {
   }
 });
 
+// 4. Saltar cambio de contraseña tras validar OTP e iniciar sesión directamente
+router.post("/verify-otp-login", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const code = String(req.body.code || req.body.token || "").trim();
+    const resetToken = String(req.body.resetToken || "").trim();
+
+    if (!email || (!resetToken && !code)) {
+      return res.status(400).json({ msg: "Faltan datos de verificación para iniciar sesión." });
+    }
+
+    const otpDoc = await OtpCode.findOne({
+      email,
+      purpose: "password_reset",
+      used: false,
+    }).sort({ createdAt: -1 });
+
+    if (!otpDoc) {
+      return res.status(400).json({ msg: "El código de verificación no es válido o ya fue utilizado." });
+    }
+
+    if (new Date() > otpDoc.expiresAt) {
+      otpDoc.used = true;
+      otpDoc.usedAt = new Date();
+      await otpDoc.save();
+      return res.status(400).json({ msg: "La verificación expiró. Solicita un nuevo código." });
+    }
+
+    const tokenMatches =
+      resetToken &&
+      otpDoc.verificationTokenHash &&
+      otpDoc.verificationTokenHash === OtpCode.hashValue(resetToken);
+    const codeMatches = code && otpDoc.codeHash === OtpCode.hashValue(code);
+
+    if (!tokenMatches && !codeMatches) {
+      return res.status(400).json({ msg: "Código de verificación incorrecto o sesión inválida." });
+    }
+
+    const user = await User.findOne({ email }).populate("school_id");
+    if (!user) {
+      return res.status(404).json({ msg: "Usuario no encontrado." });
+    }
+
+    // Invalidar OTP definitivamente para evitar reutilización
+    otpDoc.used = true;
+    otpDoc.usedAt = new Date();
+    await otpDoc.save();
+
+    // Verificar dinámicamente si la escuela está expirada (igual que en /auth/login)
+    let subStatus = user.school_id?.subscription?.status || "active";
+    if (user.school_id?.subscription?.nextBilling) {
+      const nextBillingDate = new Date(user.school_id.subscription.nextBilling);
+      if (new Date() > nextBillingDate && subStatus !== "suspended") {
+        subStatus = "suspended";
+        user.school_id.subscription.status = "suspended";
+        await user.school_id.save();
+      }
+    }
+
+    const jwtToken = jwt.sign(
+      { id: user._id, role: user.role, school_id: user.school_id?._id || user.school_id },
+      process.env.JWT_SECRET,
+      { expiresIn: "7d" }
+    );
+
+    return res.json({
+      token: jwtToken,
+      msg: `¡Identidad verificada! Bienvenido de nuevo, ${user.nombre.split(" ")[0]}.`,
+      user: {
+        id: user._id,
+        nombre: user.nombre,
+        edad: user.edad,
+        sexo: user.sexo,
+        email: user.email,
+        celular: user.celular,
+        role: user.role,
+        foto: user.foto,
+        school_id: user.school_id?._id || user.school_id,
+        school_name: user.school_id?.name || "",
+        subscriptionStatus: subStatus,
+        asignaturas: user.asignaturas || [],
+        esCapturistaReflexion: !!user.esCapturistaReflexion,
+        fechaRegistro: formatDate(user.createdAt),
+      },
+    });
+  } catch (err) {
+    console.error("Error en /auth/verify-otp-login:", err);
+    return res.status(500).json({ msg: "Error en el servidor al iniciar sesión con código OTP." });
+  }
+});
+
 export { router as authRouter };
