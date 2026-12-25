@@ -199,6 +199,7 @@ function App() {
                     <ul className="nav-list">
                         <li><button className="nav-button nav-link-button" onClick={(e) => handleNavClick(e, "home")}>INICIO</button></li>
                         <li><button className="nav-button nav-link-button" onClick={(e) => handleNavClick(e, "gestion")}>GESTIÓN</button></li>
+                        <li><button className="nav-button nav-link-button" onClick={() => setIsSuggestionModalOpen(true)}>SOPORTE</button></li>
                         <li>
                             <button className="nav-button nav-link-button login-btn-box" onClick={() => navigate("/login")}>
                                 INICIAR SESIÓN
@@ -319,7 +320,7 @@ function App() {
 
                     {user?.role !== "superadmin" && (
                         <button className="nav-link-dropdown" onClick={() => { setIsSuggestionModalOpen(true); closeDropdowns(); }}>
-                            <FaLightbulb /> SUGERENCIAS
+                            <FaLightbulb /> SOPORTE Y SUGERENCIAS
                         </button>
                     )}
 
@@ -370,7 +371,7 @@ function App() {
                     </Routes>
                 ) : (
                     <Routes>
-                    <Route path="/" element={user ? <Home user={user} /> : <LandingPage />} />
+                    <Route path="/" element={user ? <Home user={user} /> : <LandingPage onOpenSupport={() => setIsSuggestionModalOpen(true)} />} />
                     <Route path="/register-school" element={user ? <Navigate to="/" /> : <RegisterSchool />} />
                     <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
                     <Route path="/forgot-password" element={user ? <Navigate to="/" /> : <Password />} />

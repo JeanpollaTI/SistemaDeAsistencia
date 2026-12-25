@@ -61,6 +61,14 @@ const AlumnoSchema = new mongoose.Schema({
     lowercase: true,
     default: "",
   },
+  emailPadreVerificado: {
+    type: Boolean,
+    default: false,
+  },
+  emailPadreVerificadoEn: {
+    type: Date,
+    default: null,
+  },
   telefonoPadre: {
     type: String,
     trim: true,

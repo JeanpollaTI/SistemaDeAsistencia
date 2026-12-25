@@ -27,6 +27,9 @@ function Login() {
         if (queryParams.get("expired") === "true") {
             showAlert("Su sesión ha expirado por seguridad. Por favor, ingrese de nuevo.", "warning");
         }
+        if (queryParams.get("reset") === "success") {
+            showAlert("¡Contraseña actualizada correctamente! Ahora puedes iniciar sesión con tu nueva contraseña.", "success");
+        }
     }, [registered, showAlert]);
 
     const handleLogin = async (e) => {
@@ -117,6 +120,16 @@ function Login() {
                     <button type="submit" className="login-btn" disabled={loading}>
                         {loading ? "Ingresando..." : "Iniciar Sesión"}
                     </button>
+
+                    <div className="login-aux-links">
+                        <button
+                            type="button"
+                            className="forgot-password-link"
+                            onClick={() => navigate("/forgot-password")}
+                        >
+                            ¿Olvidaste tu contraseña?
+                        </button>
+                    </div>
                 </form>
             </div>
         </div>

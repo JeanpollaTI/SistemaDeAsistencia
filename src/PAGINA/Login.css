@@ -101,6 +101,29 @@
     transform: none !important;
 }
 
+.login-aux-links {
+    margin-top: 1.25rem;
+    text-align: center;
+}
+
+.forgot-password-link {
+    background: none;
+    border: none;
+    color: #00CBCB;
+    font-size: 0.92rem;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 4px 8px;
+    transition: all 0.2s ease;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.forgot-password-link:hover {
+    color: #67f3f3;
+    text-shadow: 0 0 10px rgba(0, 203, 203, 0.45);
+}
+
 /* Mensajes de error */
 .error {
   color: #ff4d4d;

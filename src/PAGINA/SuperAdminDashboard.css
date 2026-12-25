@@ -638,3 +638,298 @@ input:checked + .slider:before {
 .info-content strong {
     color: #fff;
 }
+
+/* --- FASE 3: Buzón de Soporte Técnico y Sugerencias (Super Admin) --- */
+.tickets-header-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1.2rem;
+}
+
+.tickets-header-bar h2 {
+    margin: 0 0 0.3rem;
+}
+
+.tickets-subtitle {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 0.9rem;
+}
+
+.tickets-subtitle strong {
+    color: #00CBCB;
+}
+
+.ticket-filters-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-bottom: 1.5rem;
+}
+
+.ticket-filter-pill {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.78);
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+}
+
+.ticket-filter-pill:hover {
+    border-color: rgba(0, 203, 203, 0.5);
+    color: #fff;
+}
+
+.ticket-filter-pill.active {
+    background: rgba(0, 203, 203, 0.18);
+    border-color: #00CBCB;
+    color: #00CBCB;
+}
+
+.filter-count {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 0.75rem;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.ticket-card {
+    flex-direction: column;
+    gap: 0.85rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-left-width: 4px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.ticket-card.status-border-abierto {
+    border-left-color: #ef4444;
+}
+
+.ticket-card.status-border-en-revisión {
+    border-left-color: #eab308;
+}
+
+.ticket-card.status-border-respondido {
+    border-left-color: #22c55e;
+}
+
+.ticket-top-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+.ticket-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ticket-folio {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #00CBCB;
+    background: rgba(0, 203, 203, 0.12);
+    padding: 3px 8px;
+    border-radius: 6px;
+}
+
+.ticket-type-badge,
+.ticket-status-badge {
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.ticket-type-badge.type-soporte {
+    background: rgba(59, 130, 246, 0.18);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
+.ticket-type-badge.type-sugerencia {
+    background: rgba(168, 85, 247, 0.18);
+    color: #c084fc;
+    border: 1px solid rgba(168, 85, 247, 0.35);
+}
+
+.ticket-type-badge.type-mantenimiento {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.ticket-status-badge.estado-abierto {
+    background: rgba(239, 68, 68, 0.18);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+.ticket-status-badge.estado-en-revisión {
+    background: rgba(234, 179, 8, 0.18);
+    color: #facc15;
+    border: 1px solid rgba(234, 179, 8, 0.35);
+}
+
+.ticket-status-badge.estado-respondido {
+    background: rgba(34, 197, 94, 0.18);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.ticket-actions-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ticket-status-select {
+    background: #1a1f2e;
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+    cursor: pointer;
+    outline: none;
+}
+
+.ticket-sender-email {
+    color: #00CBCB;
+}
+
+.ticket-message-body {
+    margin: 0.75rem 0 1rem;
+    font-size: 1rem;
+    line-height: 1.55;
+    color: #f1f5f9;
+    white-space: pre-wrap;
+    background: rgba(0, 0, 0, 0.25);
+    padding: 0.9rem 1.1rem;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ticket-replies-history {
+    margin-bottom: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.replies-history-label {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #94a3b8;
+    font-weight: 700;
+}
+
+.ticket-reply-bubble {
+    background: rgba(0, 203, 203, 0.07);
+    border: 1px solid rgba(0, 203, 203, 0.22);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+}
+
+.ticket-reply-meta {
+    font-size: 0.78rem;
+    color: #94a3b8;
+    margin-bottom: 0.35rem;
+}
+
+.ticket-reply-meta strong {
+    color: #00CBCB;
+}
+
+.ticket-reply-bubble p {
+    margin: 0;
+    color: #e2e8f0;
+    font-size: 0.92rem;
+    white-space: pre-wrap;
+}
+
+.ticket-reply-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ticket-reply-textarea {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 0.75rem 0.95rem;
+    color: #fff;
+    font-family: inherit;
+    font-size: 0.92rem;
+    resize: vertical;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.ticket-reply-textarea:focus {
+    border-color: #00CBCB;
+}
+
+.ticket-reply-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.reply-sender-note {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 0.8rem;
+}
+
+.reply-sender-note code {
+    color: #00CBCB;
+}
+
+.btn-reply-ticket {
+    background: #00CBCB;
+    color: #111;
+    border: none;
+    padding: 0.6rem 1.25rem;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 0.9rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.2s ease;
+}
+
+.btn-reply-ticket:hover:not(:disabled) {
+    background: #00e6e6;
+    transform: translateY(-1px);
+}
+
+.btn-reply-ticket:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}

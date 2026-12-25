@@ -11,6 +11,7 @@ import { authMiddleware, isSuperAdmin } from '../middlewares/authMiddleware.js';
 import Suggestion from '../models/Suggestion.js';
 import Broadcast from '../models/Broadcast.js';
 import SystemStatus from '../models/SystemStatus.js';
+import { sendSupportReplyEmail } from '../utils/sendEmail.js';
 
 const router = express.Router();
 
@@ -133,18 +134,108 @@ router.delete('/schools/:id', authMiddleware, isSuperAdmin, async (req, res) => 
     }
 });
 
-// --- SUGGESTIONS MANAGEMENT ---
+// --- SUGGESTIONS & SUPPORT TICKETS MANAGEMENT (EXCLUSIVO SUPER ADMIN) ---
 
-// GET all suggestions
+// GET all support tickets / suggestions (con filtro opcional por estado)
 router.get('/suggestions', authMiddleware, isSuperAdmin, async (req, res) => {
     try {
-        const suggestions = await Suggestion.find()
+        const { estado } = req.query;
+        const filter = {};
+        if (estado && ['Abierto', 'En revisión', 'Respondido'].includes(estado)) {
+            filter.estado = estado;
+        }
+
+        const suggestions = await Suggestion.find(filter)
             .populate('author_id', 'nombre email role')
             .populate('school_id', 'name')
+            .populate('respuestas.enviadoPor', 'nombre')
             .sort({ isPinned: -1, createdAt: -1 });
+
         res.json(suggestions);
     } catch (err) {
         res.status(500).json({ error: err.message });
+    }
+});
+
+// PUT update ticket status (Abierto / En revisión / Respondido)
+router.put('/suggestions/:id/status', authMiddleware, isSuperAdmin, async (req, res) => {
+    try {
+        const { estado } = req.body;
+        if (!['Abierto', 'En revisión', 'Respondido'].includes(estado)) {
+            return res.status(400).json({ msg: 'Estado de ticket inválido.' });
+        }
+
+        const suggestion = await Suggestion.findByIdAndUpdate(
+            req.params.id,
+            { estado, isRead: true },
+            { new: true }
+        )
+            .populate('author_id', 'nombre email role')
+            .populate('school_id', 'name');
+
+        if (!suggestion) return res.status(404).json({ msg: 'Ticket no encontrado.' });
+        res.json(suggestion);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// POST reply to a ticket via Resend (sale oficialmente desde Scholaris Soporte <soporte@scholarishub.com>)
+router.post('/suggestions/:id/reply', authMiddleware, isSuperAdmin, async (req, res) => {
+    try {
+        const respuesta = String(req.body.respuesta || '').trim();
+        if (!respuesta) {
+            return res.status(400).json({ msg: 'Escribe una respuesta antes de enviar.' });
+        }
+
+        const suggestion = await Suggestion.findById(req.params.id)
+            .populate('author_id', 'nombre email role')
+            .populate('school_id', 'name');
+
+        if (!suggestion) {
+            return res.status(404).json({ msg: 'Ticket no encontrado.' });
+        }
+
+        const recipientEmail = (suggestion.email || suggestion.author_id?.email || '').trim().toLowerCase();
+        const recipientName = suggestion.nombre || suggestion.author_id?.nombre || 'Usuario';
+
+        if (!recipientEmail) {
+            return res.status(400).json({ msg: 'Este ticket no tiene un correo electrónico asociado para responder.' });
+        }
+
+        try {
+            await sendSupportReplyEmail({
+                to: recipientEmail,
+                nombre: recipientName,
+                tipo: suggestion.tipo || 'Soporte Técnico',
+                mensajeOriginal: suggestion.content,
+                respuesta,
+                ticketId: suggestion._id,
+            });
+        } catch (emailErr) {
+            console.error('Error enviando respuesta de soporte vía Resend:', emailErr);
+            return res.status(502).json({
+                msg: 'No se pudo enviar el correo de respuesta mediante Resend. Verifica tu configuración e inténtalo de nuevo.',
+            });
+        }
+
+        suggestion.respuestas.push({
+            mensaje: respuesta,
+            enviadoPor: req.user._id,
+            remitenteOficial: 'Scholaris Soporte <soporte@scholarishub.com>',
+            fecha: new Date(),
+        });
+        suggestion.estado = 'Respondido';
+        suggestion.isRead = true;
+        await suggestion.save();
+
+        res.json({
+            msg: `Respuesta enviada correctamente a ${recipientEmail} desde soporte@scholarishub.com.`,
+            ticket: suggestion,
+        });
+    } catch (err) {
+        console.error('Error al responder ticket:', err);
+        res.status(500).json({ msg: 'Error en el servidor al responder el ticket.' });
     }
 });
 
@@ -166,7 +257,7 @@ router.put('/suggestions/:id/pin', authMiddleware, isSuperAdmin, async (req, res
 router.delete('/suggestions/:id', authMiddleware, isSuperAdmin, async (req, res) => {
     try {
         await Suggestion.findByIdAndDelete(req.params.id);
-        res.json({ msg: 'Sugerencia eliminada' });
+        res.json({ msg: 'Ticket eliminado' });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }

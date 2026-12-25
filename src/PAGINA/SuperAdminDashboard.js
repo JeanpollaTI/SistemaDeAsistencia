@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import apiClient from '../api/apiClient';
 import { useNotification } from '../COMPONENTE/NotificationContext';
-import { FaTrash, FaCheckCircle, FaExclamationTriangle, FaClock, FaSyncAlt, FaThList, FaLightbulb, FaBullhorn, FaThumbtack, FaMagic, FaInfoCircle, FaCogs, FaPowerOff } from 'react-icons/fa';
+import { FaTrash, FaCheckCircle, FaExclamationTriangle, FaClock, FaSyncAlt, FaThList, FaBullhorn, FaThumbtack, FaMagic, FaInfoCircle, FaCogs, FaPowerOff, FaReply, FaHeadset, FaEnvelope } from 'react-icons/fa';
 import './SuperAdminDashboard.css';
 
 const SuperAdminDashboard = ({ user }) => {
@@ -14,9 +14,12 @@ const SuperAdminDashboard = ({ user }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [statusForm, setStatusForm] = useState({ status: 'active', days: 30 });
 
-    // New state for Suggestions and Broadcasts
+    // New state for Suggestions/Support Tickets and Broadcasts
     const [activeTab, setActiveTab] = useState('schools');
     const [suggestions, setSuggestions] = useState([]);
+    const [ticketFilter, setTicketFilter] = useState('Todos');
+    const [replyDrafts, setReplyDrafts] = useState({});
+    const [replyingTicketId, setReplyingTicketId] = useState(null);
     const [broadcasts, setBroadcasts] = useState([]);
     const [broadcastForm, setBroadcastForm] = useState({ message: '', type: 'update', days: 7 });
     const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -141,17 +144,46 @@ const SuperAdminDashboard = ({ user }) => {
         try {
             await apiClient.put(`/api/superadmin/suggestions/${id}/pin`);
             fetchSuggestions();
-        } catch (e) { addNotification('Error al anclar sugerencia', 'error'); }
+        } catch (e) { addNotification('Error al anclar ticket', 'error'); }
+    };
+
+    const handleUpdateTicketStatus = async (id, estado) => {
+        try {
+            await apiClient.put(`/api/superadmin/suggestions/${id}/status`, { estado });
+            addNotification(`Estado actualizado a "${estado}"`, 'success');
+            fetchSuggestions();
+        } catch (e) {
+            addNotification(e.response?.data?.msg || 'Error al actualizar estado del ticket', 'error');
+        }
+    };
+
+    const handleReplyTicket = async (id) => {
+        const respuesta = (replyDrafts[id] || '').trim();
+        if (!respuesta) {
+            addNotification('Escribe una respuesta antes de enviar.', 'warning');
+            return;
+        }
+        setReplyingTicketId(id);
+        try {
+            const res = await apiClient.post(`/api/superadmin/suggestions/${id}/reply`, { respuesta });
+            addNotification(res.data?.msg || 'Respuesta enviada correctamente desde soporte@scholarishub.com', 'success');
+            setReplyDrafts(prev => ({ ...prev, [id]: '' }));
+            fetchSuggestions();
+        } catch (e) {
+            addNotification(e.response?.data?.msg || 'Error al enviar la respuesta por correo', 'error');
+        } finally {
+            setReplyingTicketId(null);
+        }
     };
 
     const handleDeleteSuggestion = async (id) => {
         showConfirm(
-            'Eliminar Sugerencia',
-            '¿Deseas eliminar este reporte? Esta acción es permanente.',
+            'Eliminar Ticket',
+            '¿Deseas eliminar este ticket o sugerencia? Esta acción es permanente.',
             async () => {
                 try {
                     await apiClient.delete(`/api/superadmin/suggestions/${id}`);
-                    addNotification('Sugerencia eliminada', 'info');
+                    addNotification('Ticket eliminado', 'info');
                     fetchSuggestions();
                 } catch (e) { addNotification('Error al eliminar', 'error'); }
             }
@@ -218,7 +250,7 @@ const SuperAdminDashboard = ({ user }) => {
                     <FaThList /> Escuelas
                 </button>
                 <button className={`tab-btn ${activeTab === 'suggestions' ? 'active' : ''}`} onClick={() => setActiveTab('suggestions')}>
-                    <FaLightbulb /> Buzón Sugerencias {suggestions.length > 0 && `(${suggestions.length})`}
+                    <FaHeadset /> Buzón Soporte {suggestions.length > 0 && `(${suggestions.length})`}
                 </button>
                 <button className={`tab-btn ${activeTab === 'broadcasts' ? 'active' : ''}`} onClick={() => setActiveTab('broadcasts')}>
                     <FaBullhorn /> Comunicados
@@ -371,44 +403,156 @@ const SuperAdminDashboard = ({ user }) => {
                 </>
             )}
 
-            {activeTab === 'suggestions' && (
+            {activeTab === 'suggestions' && user?.role === 'superadmin' && (() => {
+                const counts = {
+                    Todos: suggestions.length,
+                    Abierto: suggestions.filter(s => (s.estado || 'Abierto') === 'Abierto').length,
+                    'En revisión': suggestions.filter(s => s.estado === 'En revisión').length,
+                    Respondido: suggestions.filter(s => s.estado === 'Respondido').length,
+                };
+                const filteredTickets = ticketFilter === 'Todos'
+                    ? suggestions
+                    : suggestions.filter(s => (s.estado || 'Abierto') === ticketFilter);
+
+                return (
                 <div className="suggestions-section">
-                    <h2>Buzón de Retroalimentación</h2>
-                    <p>Sugerencias enviadas por usuarios de todas las instituciones.</p>
+                    <div className="tickets-header-bar">
+                        <div>
+                            <h2>Buzón de Soporte Técnico y Sugerencias</h2>
+                            <p className="tickets-subtitle">
+                                Exclusivo Super Admin · Las respuestas salen oficialmente desde <strong>soporte@scholarishub.com</strong>.
+                            </p>
+                        </div>
+                        <button className="btn-refresh" onClick={fetchSuggestions} style={{ padding: '0.6rem 1.1rem', fontSize: '0.88rem' }}>
+                            <FaSyncAlt /> Actualizar
+                        </button>
+                    </div>
+
+                    <div className="ticket-filters-bar">
+                        {['Todos', 'Abierto', 'En revisión', 'Respondido'].map(statusOpt => (
+                            <button
+                                key={statusOpt}
+                                type="button"
+                                className={`ticket-filter-pill ${ticketFilter === statusOpt ? 'active' : ''}`}
+                                onClick={() => setTicketFilter(statusOpt)}
+                            >
+                                {statusOpt} <span className="filter-count">{counts[statusOpt]}</span>
+                            </button>
+                        ))}
+                    </div>
                     
-                    {suggestions.length === 0 ? (
-                        <div className="management-card">No hay sugerencias por el momento.</div>
+                    {filteredTickets.length === 0 ? (
+                        <div className="management-card">No hay tickets en el estado "{ticketFilter}".</div>
                     ) : (
-                        suggestions.map(s => (
-                            <div key={s.id} className={`suggestion-item ${s.isPinned ? 'pinned' : ''}`}>
+                        filteredTickets.map(s => {
+                            const ticketStatus = s.estado || 'Abierto';
+                            const senderName = s.nombre || s.author_id?.nombre || 'Visitante';
+                            const senderEmail = s.email || s.author_id?.email || '';
+                            const ticketTipo = s.tipo || 'Sugerencia';
+                            const folio = String(s.id || s._id || '').slice(-6).toUpperCase();
+                            const isSendingReply = replyingTicketId === s.id;
+
+                            return (
+                            <div key={s.id} className={`suggestion-item ticket-card ${s.isPinned ? 'pinned' : ''} status-border-${ticketStatus.replace(/\s+/g, '-').toLowerCase()}`}>
                                 <div className="suggestion-content">
-                                    <div className="suggestion-meta">
-                                        <strong>{s.author_id?.nombre || 'Desconocido'}</strong> ({s.author_id?.role}) de <strong>{s.school_id?.name || 'Sistema'}</strong>
-                                        {' • '} {new Date(s.createdAt).toLocaleDateString()}
+                                    <div className="ticket-top-row">
+                                        <div className="ticket-badges">
+                                            <span className="ticket-folio">#{folio}</span>
+                                            <span className={`ticket-type-badge type-${ticketTipo.toLowerCase().includes('soporte') ? 'soporte' : ticketTipo.toLowerCase().includes('mantenimiento') ? 'mantenimiento' : 'sugerencia'}`}>
+                                                {ticketTipo}
+                                            </span>
+                                            <span className={`ticket-status-badge estado-${ticketStatus.replace(/\s+/g, '-').toLowerCase()}`}>
+                                                {ticketStatus}
+                                            </span>
+                                        </div>
+
+                                        <div className="ticket-actions-inline">
+                                            <select
+                                                className="ticket-status-select"
+                                                value={ticketStatus}
+                                                onChange={(e) => handleUpdateTicketStatus(s.id, e.target.value)}
+                                                title="Cambiar estado del ticket"
+                                            >
+                                                <option value="Abierto">Abierto</option>
+                                                <option value="En revisión">En revisión</option>
+                                                <option value="Respondido">Respondido</option>
+                                            </select>
+                                            <button 
+                                                onClick={() => handlePinSuggestion(s.id)}
+                                                style={{ background: s.isPinned ? '#f1c40f' : 'transparent', color: s.isPinned ? '#000' : '#888', border: '1px solid #444', padding: '7px 9px', borderRadius: '6px', cursor: 'pointer' }}
+                                                title={s.isPinned ? 'Desanclar' : 'Anclar / Destacar'}
+                                            >
+                                                <FaThumbtack />
+                                            </button>
+                                            <button 
+                                                onClick={() => handleDeleteSuggestion(s.id)}
+                                                style={{ background: 'transparent', color: '#ff4d4d', border: '1px solid #444', padding: '7px 9px', borderRadius: '6px', cursor: 'pointer' }}
+                                                title="Eliminar"
+                                            >
+                                                <FaTrash />
+                                            </button>
+                                        </div>
                                     </div>
-                                    <p style={{ margin: '8px 0', fontSize: '1.1rem', color: '#eee' }}>{s.content}</p>
-                                </div>
-                                <div style={{ display: 'flex', gap: '10px' }}>
-                                    <button 
-                                        onClick={() => handlePinSuggestion(s.id)}
-                                        style={{ background: s.isPinned ? '#f1c40f' : 'transparent', color: s.isPinned ? '#000' : '#888', border: '1px solid #444', padding: '8px', borderRadius: '6px', cursor: 'pointer' }}
-                                        title={s.isPinned ? 'Desanclar' : 'Anclar / Destacar'}
-                                    >
-                                        <FaThumbtack />
-                                    </button>
-                                    <button 
-                                        onClick={() => handleDeleteSuggestion(s.id)}
-                                        style={{ background: 'transparent', color: '#ff4d4d', border: '1px solid #444', padding: '8px', borderRadius: '6px', cursor: 'pointer' }}
-                                        title="Eliminar"
-                                    >
-                                        <FaTrash />
-                                    </button>
+
+                                    <div className="suggestion-meta">
+                                        <strong>{senderName}</strong>
+                                        {senderEmail && (
+                                            <span className="ticket-sender-email">
+                                                {' · '}<FaEnvelope style={{ fontSize: '0.75rem' }} /> {senderEmail}
+                                            </span>
+                                        )}
+                                        {s.school_id?.name && <> · <strong>{s.school_id.name}</strong></>}
+                                        {s.author_id?.role && <> ({s.author_id.role})</>}
+                                        {' · '} {new Date(s.createdAt).toLocaleString()}
+                                    </div>
+
+                                    <p className="ticket-message-body">{s.content}</p>
+
+                                    {Array.isArray(s.respuestas) && s.respuestas.length > 0 && (
+                                        <div className="ticket-replies-history">
+                                            <span className="replies-history-label">Historial de respuestas enviadas:</span>
+                                            {s.respuestas.map((rep, idx) => (
+                                                <div key={rep._id || idx} className="ticket-reply-bubble">
+                                                    <div className="ticket-reply-meta">
+                                                        <strong>Scholaris Soporte</strong> ({rep.remitenteOficial || 'soporte@scholarishub.com'}) · {new Date(rep.fecha).toLocaleString()}
+                                                    </div>
+                                                    <p>{rep.mensaje}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    <div className="ticket-reply-box">
+                                        <textarea
+                                            className="ticket-reply-textarea"
+                                            placeholder={senderEmail ? `Escribe tu respuesta oficial para ${senderEmail}...` : 'Este ticket no tiene correo asociado'}
+                                            value={replyDrafts[s.id] || ''}
+                                            onChange={(e) => setReplyDrafts(prev => ({ ...prev, [s.id]: e.target.value }))}
+                                            disabled={!senderEmail || isSendingReply}
+                                            rows={3}
+                                        />
+                                        <div className="ticket-reply-footer">
+                                            <small className="reply-sender-note">
+                                                Se enviará desde <code>Scholaris Soporte &lt;soporte@scholarishub.com&gt;</code>
+                                            </small>
+                                            <button
+                                                type="button"
+                                                className="btn-reply-ticket"
+                                                disabled={!senderEmail || isSendingReply || !(replyDrafts[s.id] || '').trim()}
+                                                onClick={() => handleReplyTicket(s.id)}
+                                            >
+                                                <FaReply /> {isSendingReply ? 'Enviando...' : 'Responder'}
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
-                        ))
+                            );
+                        })
                     )}
                 </div>
-            )}
+                );
+            })()}
 
             {activeTab === 'broadcasts' && (
                 <div className="broadcasts-section">

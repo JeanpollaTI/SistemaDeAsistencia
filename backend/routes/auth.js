@@ -1,7 +1,10 @@
 import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import multer from "multer";
+import OtpCode from "../models/OtpCode.js";
+import { sendOtpEmail } from "../utils/sendEmail.js";
 
 // Importaciones
 import User from "../models/User.js";
@@ -284,6 +287,212 @@ router.put("/editar-perfil", authMiddleware, uploadFotos.single("foto"), async (
   } catch (err) {
     console.error(err);
     res.status(500).json({ msg: "Error al editar perfil o subir foto", error: err.message });
+  }
+});
+
+// ----------------- RECUPERACIÓN DE CONTRASEÑA CON OTP (RESEND) -----------------
+
+const OTP_EXPIRATION_MS = 10 * 60 * 1000; // 10 minutos
+const OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 segundos
+const OTP_MAX_ATTEMPTS = 5;
+
+// 1. Solicitar código OTP de 6 dígitos
+router.post("/forgot-password", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ msg: "Por favor ingresa un correo electrónico válido." });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.status(404).json({ msg: "No encontramos ninguna cuenta registrada con ese correo electrónico." });
+    }
+
+    // Evitar spam: temporizador de 60 segundos entre reenvíos
+    const recentOtp = await OtpCode.findOne({
+      email,
+      purpose: "password_reset",
+      createdAt: { $gt: new Date(Date.now() - OTP_RESEND_COOLDOWN_MS) },
+    }).sort({ createdAt: -1 });
+
+    if (recentOtp) {
+      const elapsed = Date.now() - new Date(recentOtp.createdAt).getTime();
+      const retryAfter = Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000));
+      return res.status(429).json({
+        msg: `Ya enviamos un código recientemente. Espera ${retryAfter} segundos para reenviar.`,
+        retryAfter,
+      });
+    }
+
+    // Invalidar códigos anteriores sin usar
+    await OtpCode.updateMany(
+      { email, purpose: "password_reset", used: false },
+      { $set: { used: true, usedAt: new Date() } }
+    );
+
+    const code = OtpCode.generateSixDigitCode();
+    const otpDoc = await OtpCode.create({
+      email,
+      codeHash: OtpCode.hashValue(code),
+      purpose: "password_reset",
+      userId: user._id,
+      used: false,
+      expiresAt: new Date(Date.now() + OTP_EXPIRATION_MS),
+    });
+
+    try {
+      await sendOtpEmail({
+        to: email,
+        code,
+        title: "Recuperación de contraseña",
+        subtitle: "Recibimos una solicitud para restablecer la contraseña de tu cuenta en Scholaris. Ingresa este código de 6 dígitos para continuar:",
+        recipientName: user.nombre,
+        expirationMinutes: 10,
+      });
+    } catch (emailErr) {
+      await OtpCode.findByIdAndDelete(otpDoc._id);
+      console.error("Error enviando OTP de recuperación vía Resend:", emailErr);
+      return res.status(502).json({
+        msg: "No pudimos enviar el correo con el código de verificación. Verifica tu conexión o inténtalo de nuevo en unos minutos.",
+      });
+    }
+
+    return res.json({
+      msg: "Te enviamos un código de 6 dígitos a tu correo electrónico. Tiene una vigencia de 10 minutos.",
+      cooldown: 60,
+    });
+  } catch (err) {
+    console.error("Error en /auth/forgot-password:", err);
+    return res.status(500).json({ msg: "Ocurrió un error al procesar tu solicitud." });
+  }
+});
+
+// 2. Verificar el código OTP de 6 dígitos antes de mostrar el formulario de nueva contraseña
+router.post("/verify-reset-otp", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const code = String(req.body.code || "").trim();
+
+    if (!email || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ msg: "Ingresa el correo y un código válido de 6 dígitos." });
+    }
+
+    const otpDoc = await OtpCode.findOne({
+      email,
+      purpose: "password_reset",
+      used: false,
+    }).sort({ createdAt: -1 });
+
+    if (!otpDoc) {
+      return res.status(400).json({ msg: "No hay un código activo o ya fue utilizado. Solicita un código nuevo." });
+    }
+
+    if (new Date() > otpDoc.expiresAt) {
+      otpDoc.used = true;
+      otpDoc.usedAt = new Date();
+      await otpDoc.save();
+      return res.status(400).json({ msg: "El código ha expirado (10 minutos). Por favor solicita uno nuevo." });
+    }
+
+    if (otpDoc.attempts >= OTP_MAX_ATTEMPTS) {
+      otpDoc.used = true;
+      otpDoc.usedAt = new Date();
+      await otpDoc.save();
+      return res.status(429).json({ msg: "Superaste el máximo de intentos. Por favor solicita un nuevo código." });
+    }
+
+    if (otpDoc.codeHash !== OtpCode.hashValue(code)) {
+      otpDoc.attempts += 1;
+      await otpDoc.save();
+      const remaining = Math.max(0, OTP_MAX_ATTEMPTS - otpDoc.attempts);
+      return res.status(400).json({
+        msg: remaining > 0
+          ? `Código incorrecto. Te quedan ${remaining} intento(s).`
+          : "Código incorrecto. Por seguridad solicita un código nuevo.",
+      });
+    }
+
+    const resetToken = crypto.randomBytes(24).toString("hex");
+    otpDoc.verificationTokenHash = OtpCode.hashValue(resetToken);
+    otpDoc.verifiedAt = new Date();
+    const minWindow = new Date(Date.now() + 5 * 60 * 1000);
+    if (otpDoc.expiresAt < minWindow) {
+      otpDoc.expiresAt = minWindow;
+    }
+    await otpDoc.save();
+
+    return res.json({
+      msg: "Código verificado correctamente. Ahora puedes establecer tu nueva contraseña.",
+      resetToken,
+    });
+  } catch (err) {
+    console.error("Error en /auth/verify-reset-otp:", err);
+    return res.status(500).json({ msg: "Error al verificar el código." });
+  }
+});
+
+// 3. Guardar nueva contraseña e invalidar el código OTP
+router.post("/reset-password", async (req, res) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const code = String(req.body.code || req.body.token || "").trim();
+    const resetToken = String(req.body.resetToken || "").trim();
+    const { newPassword, confirmPassword } = req.body;
+
+    if (!email || !newPassword) {
+      return res.status(400).json({ msg: "Faltan datos obligatorios para restablecer la contraseña." });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ msg: "La nueva contraseña debe tener al menos 6 caracteres." });
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      return res.status(400).json({ msg: "Las contraseñas no coinciden." });
+    }
+
+    const otpDoc = await OtpCode.findOne({
+      email,
+      purpose: "password_reset",
+      used: false,
+    }).sort({ createdAt: -1 });
+
+    if (!otpDoc) {
+      return res.status(400).json({ msg: "El código de verificación no es válido o ya fue utilizado." });
+    }
+
+    if (new Date() > otpDoc.expiresAt) {
+      otpDoc.used = true;
+      otpDoc.usedAt = new Date();
+      await otpDoc.save();
+      return res.status(400).json({ msg: "La verificación expiró. Solicita un nuevo código." });
+    }
+
+    const tokenMatches = resetToken && otpDoc.verificationTokenHash && otpDoc.verificationTokenHash === OtpCode.hashValue(resetToken);
+    const codeMatches = code && otpDoc.codeHash === OtpCode.hashValue(code);
+
+    if (!tokenMatches && !codeMatches) {
+      return res.status(400).json({ msg: "Código de verificación incorrecto o sesión de recuperación inválida." });
+    }
+
+    const user = await User.findOne({ email }).select("+password");
+    if (!user) {
+      return res.status(404).json({ msg: "Usuario no encontrado." });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    // Invalidar OTP definitivamente
+    otpDoc.used = true;
+    otpDoc.usedAt = new Date();
+    await otpDoc.save();
+
+    return res.json({ msg: "¡Tu contraseña ha sido actualizada correctamente! Ya puedes iniciar sesión." });
+  } catch (err) {
+    console.error("Error en /auth/reset-password:", err);
+    return res.status(500).json({ msg: "Error al restablecer la contraseña." });
   }
 });
 

@@ -511,4 +511,125 @@
     color: #fff;
     border-color: #fff;
     background: rgba(255, 255, 255, 0.05);
+}
+
+/* FASE 2: VERIFICACIÓN POR CORREO Y OTP EN PORTAL DE PADRES */
+.security-badge-icon {
+    width: 62px;
+    height: 62px;
+    margin: 0 auto 1.2rem;
+    border-radius: 50%;
+    background: rgba(0, 203, 203, 0.14);
+    border: 1px solid rgba(0, 203, 203, 0.45);
+    color: #00CBCB;
+    font-size: 1.7rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 20px rgba(0, 203, 203, 0.2);
+}
+
+.security-notice-box {
+    background: rgba(0, 203, 203, 0.09);
+    border: 1px solid rgba(0, 203, 203, 0.35);
+    border-radius: 12px;
+    padding: 0.95rem 1.1rem;
+    margin-bottom: 1.25rem;
+    text-align: left;
+}
+
+.security-notice-box p {
+    margin: 0 !important;
+    color: #d8fafa !important;
+    font-size: 0.9rem !important;
+    line-height: 1.5;
+}
+
+.portal-student-pill {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.portal-student-pill strong {
+    color: #ffffff;
+    font-size: 0.98rem;
+}
+
+.portal-student-pill span {
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 0.82rem;
+}
+
+.otp-hint-text {
+    margin-bottom: 1.5rem !important;
+    line-height: 1.55;
+}
+
+.masked-email-highlight {
+    color: #00CBCB;
+}
+
+.portal-otp-input {
+    padding: 15px 14px !important;
+    text-align: center;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1.85rem !important;
+    font-weight: 800;
+    letter-spacing: 0.55rem;
+}
+
+.portal-otp-actions {
+    margin-top: 1.3rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.7rem;
+}
+
+.portal-resend-btn {
+    background: rgba(0, 203, 203, 0.12);
+    border: 1px solid rgba(0, 203, 203, 0.38);
+    color: #00CBCB;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+}
+
+.portal-resend-btn:hover:not(:disabled) {
+    background: rgba(0, 203, 203, 0.22);
+}
+
+.portal-resend-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.portal-link-back {
+    margin-top: 0.85rem;
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.68);
+    font-size: 0.86rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.portal-link-back:hover {
+    color: #00CBCB;
 }

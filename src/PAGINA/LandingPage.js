@@ -1,10 +1,10 @@
 import React from 'react';
 import './LandingPage.css';
 import { useNavigate } from 'react-router-dom';
-import { FaGraduationCap, FaSchool, FaUsers, FaArrowRight } from 'react-icons/fa';
+import { FaGraduationCap, FaSchool, FaUsers, FaArrowRight, FaHeadset } from 'react-icons/fa';
 import DynamicBackground from '../COMPONENTE/DynamicBackground';
 
-const LandingPage = () => {
+const LandingPage = ({ onOpenSupport }) => {
     const navigate = useNavigate();
 
     return (
@@ -75,6 +75,13 @@ const LandingPage = () => {
                     <FaGraduationCap />
                     <strong className="brand-name">SCHOLARIS</strong>
                 </div>
+                {onOpenSupport && (
+                    <div className="footer-support-wrap">
+                        <button type="button" className="footer-support-btn" onClick={onOpenSupport}>
+                            <FaHeadset /> Soporte Técnico y Sugerencias
+                        </button>
+                    </div>
+                )}
                 <p className="footer-copy">© 2026 Scholaris. Todos los derechos reservados.</p>
             </footer>
         </div>
