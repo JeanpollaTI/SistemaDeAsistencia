@@ -148,65 +148,6 @@
     font-size: 0.85rem;
 }
 
-.features-section {
-    position: relative;
-    z-index: 10;
-    padding: 100px 20px;
-    background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.9));
-    text-align: center;
-}
-
-.section-title {
-    font-size: clamp(2rem, 5vw, 3rem);
-    margin-bottom: 60px;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: white;
-    text-shadow: 0 0 20px rgba(0, 203, 203, 0.2);
-}
-
-.features-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 30px;
-    max-width: 1200px;
-    margin: 0 auto;
-}
-
-.feature-card.glass {
-    background: var(--glass-bg);
-    padding: 50px 40px;
-    border-radius: 24px;
-    border: 1px solid var(--glass-border);
-    backdrop-filter: blur(12px);
-    transition: all 0.3s ease;
-    text-align: left;
-}
-
-.feature-card.glass:hover {
-    background: rgba(255, 255, 255, 0.08);
-    border-color: var(--scholaris-teal);
-    transform: translateY(-10px);
-}
-
-.feature-icon {
-    font-size: 3.5rem;
-    margin-bottom: 25px;
-}
-
-.feature-card h3 {
-    font-size: 1.5rem;
-    color: var(--scholaris-teal);
-    margin-bottom: 20px;
-    text-transform: uppercase;
-}
-
-.feature-card p {
-    color: rgba(255, 255, 255, 0.7);
-    line-height: 1.6;
-    font-size: 1.1rem;
-}
-
 .landing-footer {
     position: relative;
     z-index: 10;
@@ -271,9 +212,5 @@
     
     .cta-button {
         max-width: 100%;
-    }
-    
-    .feature-card.glass {
-        padding: 40px 30px;
     }
 }

@@ -3,6 +3,7 @@ import './LandingPage.css';
 import { useNavigate } from 'react-router-dom';
 import { FaGraduationCap, FaSchool, FaUsers, FaArrowRight, FaHeadset } from 'react-icons/fa';
 import DynamicBackground from '../COMPONENTE/DynamicBackground';
+import ScholarisShowcase from '../COMPONENTE/ScholarisShowcase';
 
 const LandingPage = ({ onOpenSupport }) => {
     const navigate = useNavigate();
@@ -45,29 +46,8 @@ const LandingPage = ({ onOpenSupport }) => {
                 </div>
             </section>
 
-            {/* Features Section */}
-            <section className="features-section" id="gestion">
-                <div className="container">
-                    <h2 className="section-title">Todo lo que tu institución necesita</h2>
-                    <div className="features-grid">
-                        <div className="feature-card glass">
-                            <div className="feature-icon">📊</div>
-                            <h3>Control de Calificaciones</h3>
-                            <p>Genera boletas y sábanas de resultados automáticamente con el periodo de evaluación que tú elijas.</p>
-                        </div>
-                        <div className="feature-card glass">
-                            <div className="feature-icon">⏰</div>
-                            <h3>Listas de Asistencia</h3>
-                            <p>Registro rápido por grupo y profesor, monitorea la puntualidad de tus alumnos en tiempo real.</p>
-                        </div>
-                        <div className="feature-card glass">
-                            <div className="feature-icon">☁️</div>
-                            <h3>Infraestructura Cloud</h3>
-                            <p>Accede a tus datos desde cualquier dispositivo. La información está siempre segura y respaldada.</p>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            {/* Interactive Animated Showcase Section */}
+            <ScholarisShowcase />
 
             {/* Footer */}
             <footer className="landing-footer">
